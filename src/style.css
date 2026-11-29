@@ -265,9 +265,10 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 
 /* Look sits under the Save dialog's scrim; on phones it's see-through so the live preview shows */
 .look-scrim { z-index: 8; background: rgba(0, 0, 0, 0.08); }
-.sheet.look { z-index: 9; max-height: 56%; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; background: rgba(42, 43, 47, 0.8); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
+.sheet.look { z-index: 9; max-height: 56%; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; background: rgba(42, 43, 47, 0.66); backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2); }
 .drag-zone { touch-action: none; cursor: grab; flex: none; }
-/* only the settings scroll; the header with the handle stays put */
+/* only the settings scroll; once scrolled they fade out under the handle */
+.sheet.look .rows.scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px); mask-image: linear-gradient(to bottom, transparent 0, #000 28px); }
 .sheet.look .rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-right: -14px; padding-right: 14px; /* scrollbar lives in the sheet's side padding */ padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 
 /* tips */
@@ -344,6 +345,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   .sheet .icon-btn.close { display: none; }
   /* the see-through Look sheet would show the dock's labels through it */
   .editor.look-open .dock, .editor.look-open .tip { visibility: hidden; }
+  /* phones: no title row, the handle is enough (the heading stays for screen readers) */
+  .sheet.look .sheet-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .top .btn { height: 40px; padding: 0 12px; }
 }
 /* phones: New photo and Original shrink to icons so Save keeps its label */

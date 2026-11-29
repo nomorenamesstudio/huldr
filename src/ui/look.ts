@@ -73,6 +73,7 @@ export function mountLook(
     <div class="rows"></div>`;
   host.append(scrim, el);
   const rows = el.querySelector('.rows')!;
+  rows.addEventListener('scroll', () => rows.classList.toggle('scrolled', rows.scrollTop > 2), { passive: true });
 
   const row = (html: string): HTMLDivElement => {
     const r = document.createElement('div');
