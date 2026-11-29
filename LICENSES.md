@@ -22,10 +22,10 @@ converted to RGB, resized so the long side is ≤ 2400 px (never upscaled; sourc
 output verified to have empty `Image.open(p).getexif()`. Download date: 2026-11-29.
 
 - **portrait-colour.jpg**
-  - Title: Dr Prash Ladva
-  - Author: not given (unknown; self-made CC0 on Wikimedia Commons; structured data: depicts "head shot", "businessperson")
-  - Licence: CC0 1.0 Universal (Creative Commons Zero, Public Domain Dedication)
-  - Source page: https://commons.wikimedia.org/wiki/File%3ADr_Prash_Ladva.jpg
+  - Title: Guide at Little Norway, Blue Mounds, Wis. LCCN2017878934 (page's own title; transparency jacket reads "Minnesota Farmer, Kodachrome, 1940" and "FSA"; Library of Congress digital ID fsac.1a55005; LOC download https://cdn.loc.gov/service/pnp/fsac/1a55000/1a55000/1a55005v.jpg)
+  - Author: Arthur Rothstein (Farm Security Administration photographer; deceased); United States Farm Security Administration / Office of War Information; Library of Congress
+  - Licence: Public domain (work of a US government employee, Farm Security Administration / Office of War Information domestic photographic unit, PD-USGov; historical Kodachrome colour photograph, FSA/OWI Color Photographs collection; no personality rights)
+  - Source page: https://commons.wikimedia.org/wiki/File%3AGuide_at_Little_Norway%2C_Blue_Mounds%2C_Wis._LCCN2017878934.jpg
   - Download date: 2026-11-29
 
 - **portrait-mono.jpg**
