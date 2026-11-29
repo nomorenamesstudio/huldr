@@ -18,3 +18,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: service worker for offline use and a GitHub Pages deploy workflow.
 - 2026-11-29 Feature: on-device eye detection backend (MediaPipe Face Landmarker shipped locally, loaded lazily).
 - 2026-11-29 Feature: app shell with drop/paste/pick loading, zoom and pan, live controls, hold-to-compare and JPEG export.
+- 2026-11-29 Feature: ragged block-shaped glitch outline with sparks and slips instead of a rectangle; corrupt blocks keep their neighbour colour.

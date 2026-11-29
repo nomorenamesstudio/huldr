@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { cloneImg, createImg, type Img } from '../src/img.ts';
+import { cloneImg, createImg, type Img, type Rect } from '../src/img.ts';
 import { Rng } from '../src/rng.ts';
 import { coreOf, inHide } from '../src/glitch/geometry.ts';
 import { cellSize, erase } from '../src/glitch/erase.ts';
+import { shapeOf } from '../src/glitch/shape.ts';
 import { MCU, type Core } from '../src/types.ts';
+
+/** jag 0 → the shape is exactly the core/hide blocks, so these behave as before. */
+function coreShape(c: Core, seed: number): { shape: ReturnType<typeof shapeOf>; canvas: Rect; rng: Rng } {
+  const rng = new Rng(seed);
+  return { shape: shapeOf(c, c.core, 0, rng), canvas: c.core, rng };
+}
 
 // local copy of the Task 2 helper (tests/helpers.ts may be created in parallel): values in [64,192]
 function noisyImg(w: number, h: number, seed: number): Img {
@@ -38,7 +45,8 @@ describe('erase', () => {
       }
     }
     const c: Core = { core: { x0: 0, y0: 0, x1: 32, y1: 16 }, hide: null, w: 32, h: 16 };
-    erase(img, c, new Rng(42));
+    const { shape, canvas, rng } = coreShape(c, 42);
+    erase(img, c, shape, canvas, rng);
     for (const [x0, tone] of [[0, 100], [16, 200]] as const) {
       let sumR = 0, sumG = 0, sumB = 0;
       for (let y = 0; y < 16; y++) {
@@ -63,7 +71,7 @@ describe('erase', () => {
     const c: Core = { core: { x0: 0, y0: 0, x1: 64, y1: 64 }, hide: null, w: 64, h: 64 };
     const size = cellSize(c.core); // 16
     const a = noisyImg(64, 64, 5);
-    erase(a, c, new Rng(7));
+    erase(a, c, shapeOf(c, c.core, 0, new Rng(7)), c.core, new Rng(7));
     const b = noisyImg(64, 64, 5);
     for (let cy = 0; cy < 64 / size; cy++) {
       for (let cx = 0; cx < 64 / size; cx++) {
@@ -72,7 +80,7 @@ describe('erase', () => {
         b.data[p0 + 4] -= 20;
       }
     }
-    erase(b, c, new Rng(7));
+    erase(b, c, shapeOf(c, c.core, 0, new Rng(7)), c.core, new Rng(7));
     expect(b.data).toEqual(a.data);
   });
 
@@ -87,7 +95,7 @@ describe('erase', () => {
 
     const img = noisyImg(W, H, 9);
     const before = cloneImg(img);
-    erase(img, c, new Rng(3));
+    erase(img, c, shapeOf(c, c.core, 0, new Rng(3)), c.core, new Rng(3));
 
     let changed = 0;
     for (let y = 0; y < H; y++) {
@@ -112,7 +120,7 @@ describe('erase', () => {
     const c = coreOf({ id: 4, kind: 'brush', blocks, cols, rows }, W, H)!;
     const img = noisyImg(W, H, 21);
     const before = cloneImg(img);
-    erase(img, c, new Rng(2));
+    erase(img, c, shapeOf(c, c.core, 0, new Rng(2)), c.core, new Rng(2));
     let changed = 0;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -131,8 +139,51 @@ describe('erase', () => {
     const a = noisyImg(48, 32, 1);
     const b = cloneImg(a);
     const c: Core = { core: { x0: 0, y0: 0, x1: 48, y1: 32 }, hide: null, w: 48, h: 32 };
-    erase(a, c, new Rng(11));
-    erase(b, c, new Rng(11));
+    erase(a, c, shapeOf(c, c.core, 0, new Rng(11)), c.core, new Rng(11));
+    erase(b, c, shapeOf(c, c.core, 0, new Rng(11)), c.core, new Rng(11));
     expect(a.data).toEqual(b.data);
+  });
+
+  it('covers the whole shape, not just the core (spec §5.8)', () => {
+    const W = 128, H = 128;
+    const c: Core = { core: { x0: 48, y0: 48, x1: 80, y1: 80 }, hide: null, w: 32, h: 32 };
+    const canvas: Rect = { x0: 16, y0: 16, x1: 112, y1: 112 };
+    const rng = new Rng(4);
+    const shape = shapeOf(c, canvas, 3, rng);
+    expect(shape.cols).toBe(6);
+    expect(shape.rows).toBe(6);
+    // this seed really does produce a ragged shape extending past the core
+    let beyond = 0;
+    for (let j = 0; j < shape.rows; j++)
+      for (let i = 0; i < shape.cols; i++)
+        if (shape.blocks[j * shape.cols + i] === 1 && (i < 2 || i > 3 || j < 2 || j > 3)) beyond++;
+    expect(beyond).toBeGreaterThan(0);
+
+    const img = noisyImg(W, H, 31);
+    const before = cloneImg(img);
+    erase(img, c, shape, canvas, rng);
+    let shapePixels = 0;
+    let changedInShape = 0;
+    let changedOutside = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const p = (y * W + x) * 4;
+        const same = before.data[p] === img.data[p]
+          && before.data[p + 1] === img.data[p + 1]
+          && before.data[p + 2] === img.data[p + 2];
+        const inCanvas = x >= canvas.x0 && x < canvas.x1 && y >= canvas.y0 && y < canvas.y1;
+        if (!inCanvas) {
+          expect(same).toBe(true); // outside the canvas nothing is touched at all
+          continue;
+        }
+        const bi = Math.floor((y - canvas.y0) / MCU) * shape.cols + Math.floor((x - canvas.x0) / MCU);
+        if (shape.blocks[bi] === 1) {
+          shapePixels++;
+          if (!same) changedInShape++;
+        } else if (!same) changedOutside++;
+      }
+    }
+    expect(changedOutside).toBe(0); // non-shape canvas pixels keep their originals
+    expect(changedInShape).toBeGreaterThan(0.8 * shapePixels); // the whole shape was erased
   });
 });

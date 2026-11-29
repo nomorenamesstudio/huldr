@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { createImg } from '../src/img.ts';
 import { decodeJpeg } from '../src/jpeg/decoder.ts';
 import { encodeJpeg } from '../src/jpeg/encoder.ts';
+import { joinScan, splitScan } from '../src/glitch/corrupt.ts';
 import { Rng } from '../src/rng.ts';
 import { psnr, scanRange, smoothImg } from './helpers.ts';
 
@@ -60,5 +62,57 @@ describe('decodeJpeg', () => {
     const dec = decodeJpeg(b);
     expect(dec.width).toBe(100);
     expect(dec.height).toBe(70);
+  });
+
+  it('a fault after the first block of an MCU leaves the later blocks at the predictor DC, not 0', () => {
+    // 16px checkerboard of solid dark/bright squares: every block is DC+EOB, so
+    // MCU segments are tiny and cutting one mid-segment faults a later block
+    const W = 256;
+    const H = 192;
+    const img = createImg(W, H);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const v = ((x >> 4) + (y >> 4)) % 2 === 0 ? 20 : 230;
+        const p = (y * W + x) * 4;
+        img.data[p] = v;
+        img.data[p + 1] = v;
+        img.data[p + 2] = v;
+      }
+    const j = encodeJpeg(img, { quality: 90, restartInterval: 1 });
+    const clean = decodeJpeg(j);
+
+    // a bright MCU in the middle; cut its segment after the first block
+    const mx = 5;
+    const my = 6; // (5+6) % 2 === 1 → bright
+    const m = mx + my * (W / 16);
+    const scan = splitScan(j);
+    const seg = scan.segments[m]!;
+    expect(seg.length).toBeGreaterThan(2);
+    scan.segments[m] = seg.slice(0, seg.length >> 1);
+    const dec = decodeJpeg(joinScan(scan));
+    expect(dec.width).toBe(W);
+    expect(dec.height).toBe(H);
+
+    // only the faulted MCU differs from the clean decode
+    const fx0 = mx * 16;
+    const fy0 = my * 16;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (x >= fx0 && x < fx0 + 16 && y >= fy0 && y < fy0 + 16) continue;
+        const p = (y * W + x) * 4;
+        for (let c = 0; c < 3; c++) expect(dec.data[p + c], `${x},${y},${c}`).toBe(clean.data[p + c]);
+      }
+
+    // the faulted MCU is flat at the predictor DC: bright like its first block,
+    // not mid-grey (which is what DC = 0 would give)
+    const first = (fy0 * W + fx0) * 4;
+    for (let y = fy0; y < fy0 + 16; y++)
+      for (let x = fx0; x < fx0 + 16; x++) {
+        const p = (y * W + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          expect(dec.data[p + c], `${x},${y},${c}`).toBe(dec.data[first + c]);
+          expect(Math.abs(dec.data[p + c] - 230)).toBeLessThanOrEqual(10);
+        }
+      }
   });
 });

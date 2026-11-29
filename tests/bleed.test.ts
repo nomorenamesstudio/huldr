@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createImg, type Rect } from '../src/img.ts';
 import { Rng } from '../src/rng.ts';
 import { MCU, type Settings } from '../src/types.ts';
-import { bandY, drags, jaggedMask, runLen, streaks, tears } from '../src/glitch/bleed.ts';
+import { bandY, drags, runLen, slips, streaks, tears } from '../src/glitch/bleed.ts';
 
 describe('bandY', () => {
   it('never overflows: y in [0,ch), h in [1,16], y+h ≤ ch with the core at the canvas bottom', () => {
@@ -35,86 +35,82 @@ describe('runLen', () => {
   });
 });
 
-describe('jaggedMask', () => {
-  it('covers every core pixel (rect) for jag 0..5; jag 0 sets exactly the core', () => {
-    const cases: { k: Rect; cw: number; ch: number }[] = [
-      { k: { x0: 32, y0: 16, x1: 80, y1: 64 }, cw: 128, ch: 96 }, // block-aligned 48×48
-      { k: { x0: 16, y0: 48, x1: 45, y1: 61 }, cw: 64, ch: 64 }, // tail cut by the image edge
-      { k: { x0: 16, y0: 48, x1: 45, y1: 68 }, cw: 64, ch: 80 }, // partial second block row
-    ];
-    for (const { k, cw, ch } of cases) {
-      for (let jag = 0; jag <= 5; jag++) {
-        const mask = new Uint8Array(cw * ch);
-        jaggedMask(mask, cw, k, null, jag, new Rng(jag + 1));
-        let uncovered = 0;
-        for (let y = k.y0; y < k.y1; y++)
-          for (let x = k.x0; x < k.x1; x++)
-            if (mask[y * cw + x] !== 1) uncovered++;
-        expect(uncovered).toBe(0);
-      }
-      // jag 0 widens by randint(0,0) = 0 on both edges → mask is exactly the core
-      const mask = new Uint8Array(cw * ch);
-      jaggedMask(mask, cw, k, null, 0, new Rng(50));
-      const expected = new Uint8Array(cw * ch);
-      for (let y = k.y0; y < k.y1; y++)
-        for (let x = k.x0; x < k.x1; x++) expected[y * cw + x] = 1;
-      expect(mask).toEqual(expected);
-    }
-  });
-
-  it('covers every hidden block (brush) for jag 0..5; jag 0 spans each row exactly; empty rows stay empty', () => {
-    const cw = 128;
+describe('slips', () => {
+  it('writes only within the shapeRect x-range and never outside the canvas Img (200 seeds)', () => {
+    const cw = 160;
     const ch = 96;
-    const k: Rect = { x0: 16, y0: 16, x1: 112, y1: 64 }; // 6×3 blocks
-    const cols = 6;
-    const rows = 3;
-    const hide = new Uint8Array(cols * rows);
-    hide[0] = 1; // row 0: blocks 0 and 4
-    hide[4] = 1;
-    // row 1: no hidden blocks
-    hide[2 * cols + 2] = 1; // row 2: blocks 2 and 3
-    hide[2 * cols + 3] = 1;
-    for (let jag = 0; jag <= 5; jag++) {
-      const mask = new Uint8Array(cw * ch);
-      jaggedMask(mask, cw, k, hide, jag, new Rng(jag + 7));
-      for (let by = 0; by < rows; by++)
-        for (let bx = 0; bx < cols; bx++)
-          if (hide[by * cols + bx]) {
-            let uncovered = 0;
-            for (let y = k.y0 + by * MCU; y < Math.min(k.y0 + (by + 1) * MCU, k.y1); y++)
-              for (let x = k.x0 + bx * MCU; x < Math.min(k.x0 + (bx + 1) * MCU, k.x1); x++)
-                if (mask[y * cw + x] !== 1) uncovered++;
-            expect(uncovered).toBe(0);
+    const sr: Rect = { x0: 32, y0: 24, x1: 128, y1: 72 };
+    const k: Rect = { x0: 64, y0: 40, x1: 96, y1: 56 };
+    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 0, scramble: true };
+    let changed = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      // column-coded image: R encodes x, G encodes y — any moved pixel is detectable
+      const img = createImg(cw, ch);
+      for (let y = 0; y < ch; y++)
+        for (let x = 0; x < cw; x++) {
+          const i = (y * cw + x) * 4;
+          img.data[i] = x;
+          img.data[i + 1] = y;
+          img.data[i + 2] = 7;
+        }
+      const before = new Uint8ClampedArray(img.data);
+      slips(img, createImg(cw, ch), sr, k, 60, 40, s, new Rng(seed));
+      expect(img.width).toBe(cw);
+      expect(img.height).toBe(ch);
+      expect(img.data.length).toBe(cw * ch * 4);
+      for (let y = 0; y < ch; y++)
+        for (let x = 0; x < cw; x++) {
+          const i = (y * cw + x) * 4;
+          if (
+            img.data[i] !== before[i] ||
+            img.data[i + 1] !== before[i + 1] ||
+            img.data[i + 2] !== before[i + 2]
+          ) {
+            changed++;
+            expect(x).toBeGreaterThanOrEqual(sr.x0);
+            expect(x).toBeLessThan(sr.x1);
           }
+        }
     }
-    // jag 0: row 0 spans blocks 0..4, row 1 untouched, row 2 spans blocks 2..3
-    const mask = new Uint8Array(cw * ch);
-    jaggedMask(mask, cw, k, hide, 0, new Rng(60));
-    const expected = new Uint8Array(cw * ch);
-    for (const [row, l, r] of [
-      [0, 0, 5],
-      [2, 2, 4],
-    ] as const) {
-      for (let y = k.y0 + row * MCU; y < k.y0 + (row + 1) * MCU; y++)
-        for (let x = k.x0 + l * MCU; x < k.x0 + r * MCU; x++) expected[y * cw + x] = 1;
-    }
-    expect(mask).toEqual(expected);
+    expect(changed).toBeGreaterThan(0);
   });
 
-  it('draws the two randints for every block row, even empty ones (fixed draw count)', () => {
-    const cw = 128;
+  it('re-composites G over the core in every rolled band, and only there', () => {
+    const cw = 160;
     const ch = 96;
-    const k: Rect = { x0: 16, y0: 16, x1: 112, y1: 64 }; // 3 block rows
-    const cols = 6;
-    const rows = 3;
-    const sparse = new Uint8Array(cols * rows); // one hidden block, two empty rows
-    sparse[0] = 1;
-    const full = new Uint8Array(cols * rows).fill(1);
-    const a = new Rng(5);
-    const b = new Rng(5);
-    jaggedMask(new Uint8Array(cw * ch), cw, k, sparse, 3, a);
-    jaggedMask(new Uint8Array(cw * ch), cw, k, full, 3, b);
-    expect(a.random()).toBe(b.random()); // both consumed exactly rows × 2 randints
+    const sr: Rect = { x0: 32, y0: 24, x1: 128, y1: 72 };
+    const k: Rect = { x0: 64, y0: 40, x1: 96, y1: 56 };
+    const w = 60;
+    const h = 40;
+    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 0, scramble: true };
+    const seed = 5;
+    // replay the fixed draw order to learn which rows the bands rolled
+    const count = Math.floor((2 + h / 24) * (0.5 + s.intensity));
+    const replay = new Rng(seed);
+    const rolled = new Uint8Array(ch);
+    for (let i = 0; i < count; i++) {
+      const b = bandY(replay, k, ch);
+      replay.gauss(0, w * 0.12); // the shift draw
+      for (let y = b.y; y < b.y + b.h; y++) rolled[y] = 1;
+    }
+    expect(rolled.some((v) => v === 1)).toBe(true);
+
+    const o = createImg(cw, ch); // all zeros
+    const g = createImg(cw, ch);
+    for (let p = 0; p < cw * ch * 4; p += 4) {
+      g.data[p] = 200;
+      g.data[p + 1] = 200;
+      g.data[p + 2] = 200;
+    }
+    slips(o, g, sr, k, w, h, s, new Rng(seed));
+    for (let y = 0; y < ch; y++)
+      for (let x = k.x0; x < k.x1; x++) {
+        const p = (y * cw + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          if (rolled[y]) expect(o.data[p + c], `row ${y}`).toBe(200); // core stays G
+          else expect(o.data[p + c], `row ${y}`).toBe(0); // untouched rows stay as they were
+        }
+      }
   });
 });
 

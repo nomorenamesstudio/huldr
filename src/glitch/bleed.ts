@@ -31,33 +31,6 @@ function fill(mask: Uint8Array, cw: number, ch: number, y0: number, y1: number, 
   }
 }
 
-export function jaggedMask(mask: Uint8Array, cw: number, k: Rect, hide: Uint8Array | null, jag: number, rng: Rng): void {
-  const ch = mask.length / cw;
-  const rows = Math.ceil((k.y1 - k.y0) / MCU);
-  const cols = Math.ceil((k.x1 - k.x0) / MCU);
-  for (let i = 0; i < rows; i++) {
-    // two draws every block row, even empty brush rows, so the draw count is fixed
-    const jL = rng.randint(0, jag);
-    const jR = rng.randint(0, jag);
-    const y0 = k.y0 + i * MCU;
-    const y1 = Math.min(y0 + MCU, k.y1);
-    if (hide === null) {
-      fill(mask, cw, ch, y0, y1, k.x0 - MCU * jL, k.x1 + MCU * jR);
-      continue;
-    }
-    let L = -1;
-    let R = -1;
-    for (let c = 0; c < cols; c++) {
-      if (hide[i * cols + c]) {
-        if (L < 0) L = c;
-        R = c;
-      }
-    }
-    if (L < 0) continue; // block row with no hidden blocks gets no mask
-    fill(mask, cw, ch, y0, y1, k.x0 + L * MCU - MCU * jL, k.x0 + (R + 1) * MCU + MCU * jR);
-  }
-}
-
 export function tears(canvasPx: Img, k: Rect, w: number, h: number, bleed: number, rng: Rng): void {
   const cw = canvasPx.width;
   const ch = canvasPx.height;
@@ -77,6 +50,43 @@ export function tears(canvasPx: Img, k: Rect, w: number, h: number, bleed: numbe
         data[off + d + 1] = row[s + 1];
         data[off + d + 2] = row[s + 2];
         data[off + d + 3] = row[s + 3];
+      }
+    }
+  }
+}
+
+/**
+ * Slips (spec §5.8, owner request): roll bands of `o` within the shape's
+ * bounding-rect x-range, wrapping, then re-composite `g` over the core in the
+ * band so no core pixel ends up non-G. Runs after the composite, before drags.
+ */
+export function slips(o: Img, g: Img, shapeRect: Rect, k: Rect, w: number, h: number, s: Settings, rng: Rng): void {
+  const cw = o.width;
+  const ch = o.height;
+  const span = shapeRect.x1 - shapeRect.x0;
+  const count = Math.floor((2 + h / 24) * (0.5 + s.intensity));
+  const row = new Uint8ClampedArray(span * 4);
+  for (let i = 0; i < count; i++) {
+    const band = bandY(rng, k, ch);
+    const shift = Math.round(rng.gauss(0, w * 0.12));
+    for (let y = band.y; y < band.y + band.h; y++) {
+      const off = (y * cw + shapeRect.x0) * 4;
+      row.set(o.data.subarray(off, off + span * 4));
+      for (let x = 0; x < span; x++) {
+        const src = ((((x - shift) % span) + span) % span) * 4; // np.roll by +shift within the shape's x-range
+        const dst = off + x * 4;
+        o.data[dst] = row[src];
+        o.data[dst + 1] = row[src + 1];
+        o.data[dst + 2] = row[src + 2];
+        o.data[dst + 3] = row[src + 3];
+      }
+      // re-composite G over the core in this band row: no core pixel ends up non-G
+      for (let x = k.x0; x < k.x1; x++) {
+        const p = (y * cw + x) * 4;
+        o.data[p] = g.data[p];
+        o.data[p + 1] = g.data[p + 1];
+        o.data[p + 2] = g.data[p + 2];
+        o.data[p + 3] = g.data[p + 3];
       }
     }
   }

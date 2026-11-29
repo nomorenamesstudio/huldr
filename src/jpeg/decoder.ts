@@ -142,10 +142,11 @@ type Comp = {
  * Baseline Huffman (SOF0) JPEG decoder, sampling factors <= 2,
  * nearest-neighbour chroma upsampling, alpha 255. Tolerant scan: on an invalid
  * Huffman code, an AC index past 63, or a marker hit before an interval's MCUs
- * are done, the rest of that restart interval decodes as zero (mid-grey) and
- * decoding resumes at the next FF D0..D7 (any RST number); on early EOI or end
- * of data the remaining MCUs are zero. Throws only on unusable headers, never
- * inside the scan.
+ * are done, the rest of that restart interval decodes as DC = the component's
+ * current predictor with AC = 0 (flat colour, as libjpeg does) and decoding
+ * resumes at the next FF D0..D7 (any RST number); on early EOI or end of data
+ * the remaining MCUs are zero. Throws only on unusable headers, never inside
+ * the scan.
  */
 export function decodeJpeg(bytes: Uint8Array): Img {
   // ---------- headers ----------
@@ -328,6 +329,9 @@ export function decodeJpeg(bytes: Uint8Array): Img {
         for (let by = 0; by < c.v; by++) {
           const row = ((my * c.v + by) * c.bw + mx * c.h) * 64;
           c.coef.fill(0, row, row + c.h * 64);
+          // spec §5.8: zeroed blocks keep the component colour like libjpeg:
+          // DC = the current predictor (the last decoded DC), AC = 0
+          for (let bx = 0; bx < c.h; bx++) c.coef[row + bx * 64] = c.pred;
         }
       }
     }
@@ -348,7 +352,7 @@ export function decodeJpeg(bytes: Uint8Array): Img {
     }
     if (fault) {
       // invalid code / AC index past 63 / marker mid-interval:
-      // grey out the rest of the interval, resync at the next RST
+      // flat-fill the rest of the interval at the predictor DC, resync at the next RST
       zeroMcus(mcu, limit);
       mcu = limit;
       inInt = 0;
