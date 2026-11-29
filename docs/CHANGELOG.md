@@ -52,3 +52,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: loaders while a photo opens, while the Save preview is prepared, and for renders slower than 0.3 s.
 - 2026-11-29 Change: block sizes S/M/L/XL scale with the photo (1%-4% of the long side, up to 192 px blocks); Auto removed, M is the default.
 - 2026-11-29 Fix: saving a large photo on iPhone no longer reloads the page; the JPEG encoder works in 16-row strips (12 MP export: +12 MB instead of ~340 MB, byte-identical output) and phones use a 6 MP display canvas.
+- 2026-11-29 Fix: Look is a proper dialog on phones and takes focus; closed drawer controls are skipped by Tab; painted areas show a crosshair under Box; a failed render during Save shows one message, not two.

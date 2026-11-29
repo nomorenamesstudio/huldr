@@ -222,6 +222,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     pendingExport = null;
   } else if (m.type === 'error') {
     if (m.job === lastRenderJob) renderBusy(false); // a failed render must not leave the spinner on
+    if (m.job === lastRenderJob && pendingExport) return; // the export refusal right behind it says it once
     if (m.job === -1 && pendingLoad) {
       pendingLoad.reject(new Error(m.message));
       pendingLoad = null;

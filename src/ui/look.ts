@@ -159,6 +159,12 @@ export function mountLook(
     isOpen = on;
     el.classList.toggle('open', on);
     scrim.hidden = !on;
+    // a modal sheet on phones (scrim behind it), a side panel next to the photo on computers
+    const modal = matchMedia('(max-width: 899.5px)').matches;
+    el.setAttribute('role', modal ? 'dialog' : 'region');
+    if (modal) el.setAttribute('aria-modal', 'true');
+    else el.removeAttribute('aria-modal');
+    if (on && modal) el.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
     opts.onOpenChange(on);
   };
   el.querySelector('.close')!.addEventListener('click', () => setOpen(false));

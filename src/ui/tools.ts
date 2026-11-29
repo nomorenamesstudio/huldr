@@ -433,7 +433,9 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
 
   function setCursor(p: Pt | null): void {
     if (activePointers.size > 1) return;
-    const c = isBrushTool() ? 'none' : p ? cursorFor(hitAt(p)?.handle ?? (hitAt(p) ? 'move' : null), hooks.tool()) : 'crosshair';
+    const hit = !isBrushTool() && p ? hitAt(p) : null;
+    // painted areas can't be dragged with Box, so they get the plain crosshair, not "move"
+    const c = isBrushTool() ? 'none' : hit?.region.kind === 'rect' ? cursorFor(hit.handle, hooks.tool()) : 'crosshair';
     host.style.cursor = c;
   }
 

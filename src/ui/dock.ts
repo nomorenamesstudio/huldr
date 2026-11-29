@@ -68,6 +68,8 @@ export function mountDock(
   }
 
   const drawer = el.querySelector<HTMLElement>('.drawer')!;
+  const drawerIn = el.querySelector<HTMLElement>('.drawer-in')!;
+  drawerIn.inert = true;
   const sizeLab = el.querySelector<HTMLLabelElement>('.d-size label')!;
   const sizeVal = el.querySelector('.d-size .val')!;
   const size = el.querySelector<HTMLInputElement>('#brush-size')!;
@@ -119,6 +121,7 @@ export function mountDock(
       drawer.dataset.show = d ?? '';
       drawer.setAttribute('aria-hidden', String(d === null));
       drawer.classList.toggle('on', d !== null);
+      drawerIn.inert = d === null; // a closed drawer's controls must not be reachable with Tab
       if (d === 'size') sizeLab.textContent = t === 'erase' ? 'Erase size' : 'Paint size';
     },
     setEyesBusy(b) {
