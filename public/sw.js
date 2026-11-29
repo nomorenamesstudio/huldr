@@ -7,7 +7,8 @@ self.addEventListener('activate', () => self.clients.claim());
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || new URL(req.url).origin !== self.location.origin)
+    return;
   e.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
@@ -21,6 +22,15 @@ self.addEventListener('fetch', (e) => {
             (await cache.match(req)) ||
             cache.match(new URL('./index.html', self.registration.scope))
           );
+        }
+      }
+      if (req.method === 'HEAD') {
+        try {
+          return await fetch(req);
+        } catch (err) {
+          const hit = await cache.match(req, { ignoreMethod: true }); // a cached GET response is fine for HEAD
+          if (hit) return hit;
+          throw err;
         }
       }
       const hit = await cache.match(req);
