@@ -21,7 +21,7 @@ huldr is a free, open-source photo censor that runs in your browser. It erases t
 
 ## Why it exists
 
-I wanted to post photos of people without posting their eyes, and I didn’t trust blur. Blur can be partly reversed. Fine pixelation keeps more detail than it looks like it does. Most glitch filters only shuffle pixels around, which leaves a jigsaw a patient person can put back together. And a black bar is honest, but it’s ugly and it shouts that something was hidden.
+Privacy and anonymity keep becoming a bigger part of everyday life, and a face in a photo gives away more than most of us think. So I wanted an aesthetic way to scrub identity out of our photos, one that still looks good when you post it. The usual tools didn’t cut it. Blur can be partly reversed. Fine pixelation keeps more detail than it looks like it does. Most glitch filters only shuffle pixels around, which leaves a jigsaw a patient person can put back together. And a black bar is honest, but it’s ugly and it shouts that something was hidden.
 
 So huldr is a privacy tool first. Before any glitch happens, it averages the area away in coarse cells and adds noise. That destroys the detail for good. Then it scrambles and corrupts what’s left, so the censor reads as “this JPEG broke here”, not “someone hid something here”. The glitch is the costume; the erase is the censor.
 
