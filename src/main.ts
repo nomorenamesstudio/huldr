@@ -48,7 +48,7 @@ app.innerHTML = `
   </section>
   <section class="editor" id="editor" hidden>
     <header class="top">
-      <span class="mark" data-t="huldr" aria-label="huldr">huldr</span>
+      <button type="button" class="mark home" data-t="huldr" id="home" aria-label="huldr, back to the start">huldr</button>
       <div class="top-r">
         <button type="button" class="btn ghost" id="newphoto" aria-label="New photo">${ICON.photo}<span>New photo</span></button>
         <button type="button" class="btn ghost" id="original" aria-label="Hold to see the original">${ICON.eye}<span>Original</span></button>
@@ -332,6 +332,13 @@ const detect = latestWins(async ({ o, replace }: { o: EyesOptions; replace: bool
 
 $('choose').addEventListener('click', () => fileInput.click());
 $('newphoto').addEventListener('click', () => fileInput.click());
+// the wordmark goes back to the start screen (the photo stays loaded until a new one replaces it)
+$('home').addEventListener('click', () => {
+  save.close();
+  if (look.isOpen() && !desktop.matches) look.close();
+  editor.hidden = true;
+  empty.hidden = false;
+});
 fileInput.addEventListener('change', () => {
   const f = fileInput.files?.[0];
   fileInput.value = '';

@@ -143,6 +143,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   background: linear-gradient(var(--graphite) 70%, rgba(29, 30, 33, 0));
 }
 .top .mark { font-size: 24px; }
+.mark.home { padding: 6px 2px; border-radius: var(--r-s); }
+.mark.home:hover { opacity: 0.85; }
 .top-r { display: flex; gap: 8px; }
 #original.held { background: var(--bone); color: var(--ink); }
 #original { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

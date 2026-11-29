@@ -34,3 +34,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: New photo button in the editor.
 - 2026-11-29 Feature: drag the Look sheet down by its header to close it; the phone Look sheet is see-through so the preview stays visible.
 - 2026-11-29 Fix: Find eyes no longer adds extra boxes on close-ups; tiles only add whole faces that are not already found.
+- 2026-11-29 Feature: tapping the huldr wordmark goes back to the start screen.
