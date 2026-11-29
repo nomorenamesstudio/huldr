@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { canvasOf, coreOf } from '../src/glitch/geometry.ts';
+import { type Img } from '../src/img.ts';
+import { decodeJpeg } from '../src/jpeg/decoder.ts';
+import { DEFAULTS, type RectRegion } from '../src/types.ts';
+import { handleMessage, type WorkerState } from '../src/workerCore.ts';
+import { noisyImg } from './helpers.ts';
+
+const W = 200;
+const H = 160;
+
+function stateWith(img?: Img): WorkerState {
+  const st: WorkerState = { source: null, out: null };
+  if (img) handleMessage(st, { type: 'load', image: img });
+  return st;
+}
+
+function canvasFor(r: RectRegion): { x0: number; y0: number; x1: number; y1: number } {
+  const c = coreOf(r, W, H);
+  if (c === null) throw new Error('region hides nothing');
+  return canvasOf(c, DEFAULTS, W, H);
+}
+
+describe('handleMessage', () => {
+  it('load returns null, then render 2 regions gives 2 crops on their canvases', () => {
+    const st = stateWith();
+    const img = noisyImg(W, H, 1);
+    expect(handleMessage(st, { type: 'load', image: img })).toBeNull();
+
+    const regions: RectRegion[] = [
+      { id: 1, kind: 'rect', x: 20, y: 24, w: 60, h: 40 },
+      { id: 2, kind: 'rect', x: 120, y: 80, w: 50, h: 30 },
+    ];
+    const r = handleMessage(st, { type: 'render', job: 7, regions, settings: DEFAULTS });
+    expect(r).not.toBeNull();
+    if (r?.type !== 'rendered') throw new Error(`expected rendered, got ${JSON.stringify(r)}`);
+    expect(r.job).toBe(7);
+    expect(r.crops).toHaveLength(2);
+    for (let i = 0; i < 2; i++) {
+      expect(r.crops[i].rect).toEqual(canvasFor(regions[i]));
+      expect(r.crops[i].image.width).toBe(r.crops[i].rect.x1 - r.crops[i].rect.x0);
+      expect(r.crops[i].image.height).toBe(r.crops[i].rect.y1 - r.crops[i].rect.y0);
+    }
+  });
+
+  it('render with no regions gives rendered with 0 crops', () => {
+    const st = stateWith(noisyImg(W, H, 2));
+    const r = handleMessage(st, { type: 'render', job: 3, regions: [], settings: DEFAULTS });
+    expect(r).toEqual({ type: 'rendered', job: 3, crops: [] });
+  });
+
+  it('export returns a JPEG of the loaded image', () => {
+    const img = noisyImg(100, 70, 3);
+    const st = stateWith(img);
+    const r = handleMessage(st, { type: 'export', job: 9, quality: 90 });
+    expect(r?.type).toBe('exported');
+    if (r?.type !== 'exported') throw new Error('unreachable');
+    expect(r.job).toBe(9);
+    expect(r.jpeg[0]).toBe(0xff);
+    expect(r.jpeg[1]).toBe(0xd8);
+    const decoded = decodeJpeg(r.jpeg);
+    expect(decoded.width).toBe(img.width);
+    expect(decoded.height).toBe(img.height);
+  });
+
+  it('render or export before load is an error', () => {
+    const st = stateWith();
+    const r = handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS });
+    expect(r).toEqual({ type: 'error', job: 1, message: 'no image loaded' });
+    const e = handleMessage(st, { type: 'export', job: 2, quality: 90 });
+    expect(e).toEqual({ type: 'error', job: 2, message: 'no image loaded' });
+  });
+});

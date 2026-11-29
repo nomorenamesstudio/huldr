@@ -14,3 +14,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: worker message types and image loader (HEIC message, EXIF orientation, strip reads under the iOS canvas limit, transparency flattened to white).
 - 2026-11-29 Feature: full glitch pipeline with privacy tests (detail independence, containment, determinism) and a PPM render script for visual checks.
 - 2026-11-29 Fix: scripts use real Node types instead of hand-declared shims.
+- 2026-11-29 Feature: background worker that owns the full-resolution image, returns only changed crops and encodes the export JPEG.
