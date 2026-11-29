@@ -6,16 +6,27 @@ import { drags, slips, streaks, tears } from './bleed.ts';
 import { corrupt } from './corrupt.ts';
 import { canvasOf, coreOf } from './geometry.ts';
 import { erase } from './erase.ts';
+import { boxDownscale, nearestUpscale } from './resample.ts';
 import { scramble } from './scramble.ts';
-import { shapeOf, shapeRect } from './shape.ts';
+import { shapeMask, shapeOf, shapeRect } from './shape.ts';
 import { MCU, type Region, type Settings } from '../types.ts';
 
 /**
  * Apply one region to `out` in place, in the spec §5.1 order, and return the
  * canvas rect it touched (null when the region hides nothing).
+ *
+ * spec §5.9: the block size is B = MCU * scale image px. The erase runs at
+ * full resolution on B blocks; then the canvas copy is downscaled by scale so
+ * scramble, the JPEG encode/corrupt/decode and the shape composite run in
+ * small space with 16 px blocks, and G and the shape mask are upscaled back
+ * by nearest neighbour. Tears, streaks, drags and slips stay at full
+ * resolution with unchanged lengths.
  */
 export function applyRegion(out: Img, region: Region, s: Settings): Rect | null {
-  const c = coreOf(region, out.width, out.height);
+  // trust boundary: settings arrive over the worker protocol; the engine only ever sees an integer 1..4
+  const scale = Math.max(1, Math.min(4, Math.round(s.scale) || 1));
+  const B = MCU * scale;
+  const c = coreOf(region, out.width, out.height, B);
   if (c === null) return null;
   const rng = new Rng(region.seed ?? hashSeed(s.seed, region.id));
   const canvas = canvasOf(c, s, out.width, out.height);
@@ -31,37 +42,36 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
   // spec §5.8: the ragged block shape, drawn before erase so erase covers it; it
   // always contains every core block, and depends only on the RNG
   const shape = shapeOf(c, canvas, s.jag, rng);
-  const sr = shapeRect(shape, cw, ch);
+  const sr = shapeRect(shape, cw, ch, B);
 
   // spec §5.1 step 4 + §5.2: the erased shape is written into `out` before any
   // later step reads it, so tears and slips can only ever move erased pixels.
   erase(out, c, shape, canvas, rng);
 
-  const copy = cropImg(out, canvas);
-  if (s.scramble) scramble(copy, sr, rng, s.intensity);
+  const o = cropImg(out, canvas); // full resolution, holds the erased shape
+  const copy = boxDownscale(o, scale); // small space; a plain copy at scale 1
+  if (s.scramble) {
+    // the shape's bounding rect in small space: B-aligned edges divide exactly,
+    // ceil covers the edge-clipped far side
+    const small: Rect =
+      scale === 1
+        ? sr
+        : { x0: sr.x0 / scale, y0: sr.y0 / scale, x1: Math.ceil(sr.x1 / scale), y1: Math.ceil(sr.y1 / scale) };
+    scramble(copy, small, rng, s.intensity);
+  }
 
-  let g: Img | null = null;
-  for (let attempt = 0; attempt < 10 && g === null; attempt++) {
+  let gs: Img | null = null;
+  for (let attempt = 0; attempt < 10 && gs === null; attempt++) {
     const broken = corrupt(encodeJpeg(copy, { quality: 90, restartInterval: 1 }), rng, s.intensity);
     const im = decodeJpeg(broken);
-    if (im.width === copy.width && im.height === copy.height) g = im;
+    if (im.width === copy.width && im.height === copy.height) gs = im;
   }
-  if (g === null) g = copy; // fallback like glitchcensor.py:144: scrambled only
+  if (gs === null) gs = copy; // fallback like glitchcensor.py:144: scrambled only
+  const g = scale === 1 ? gs : nearestUpscale(gs, scale, cw, ch);
 
-  // composite mask: the shape blocks expanded to pixels (streaks add to it below)
-  const mask = new Uint8Array(cw * ch);
-  for (let j = 0; j < shape.rows; j++) {
-    for (let i = 0; i < shape.cols; i++) {
-      if (shape.blocks[j * shape.cols + i] === 0) continue;
-      const x0 = i * MCU;
-      const x1 = Math.min(x0 + MCU, cw);
-      const y0 = j * MCU;
-      const y1 = Math.min(y0 + MCU, ch);
-      for (let y = y0; y < y1; y++) mask.fill(1, y * cw + x0, y * cw + x1);
-    }
-  }
-
-  const o = cropImg(out, canvas); // from out, which already holds the erased shape
+  // composite mask: the shape blocks expanded to B×B pixel squares (the
+  // nearest-upscale of the small 16 px mask); streaks add to it below
+  const mask = shapeMask(shape, B, cw, ch);
   if (s.bleed > 0) {
     tears(o, k, c.w, c.h, s.bleed, rng);
     streaks(mask, cw, ch, k, c.w, c.h, s, rng);

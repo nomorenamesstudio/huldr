@@ -26,9 +26,15 @@ function noisyImg(w: number, h: number, seed: number): Img {
 
 describe('cellSize', () => {
   it('64x32 -> 16; 480x192 -> 32; 600x200 -> 32', () => {
-    expect(cellSize({ x0: 0, y0: 0, x1: 64, y1: 32 })).toBe(16);
-    expect(cellSize({ x0: 0, y0: 0, x1: 480, y1: 192 })).toBe(32);
-    expect(cellSize({ x0: 0, y0: 0, x1: 600, y1: 200 })).toBe(32);
+    expect(cellSize({ x0: 0, y0: 0, x1: 64, y1: 32 }, MCU)).toBe(16);
+    expect(cellSize({ x0: 0, y0: 0, x1: 480, y1: 192 }, MCU)).toBe(32);
+    expect(cellSize({ x0: 0, y0: 0, x1: 600, y1: 200 }, MCU)).toBe(32);
+  });
+
+  it('scale 4 (spec §5.9): cells stay whole 64 px blocks, never finer', () => {
+    expect(cellSize({ x0: 0, y0: 0, x1: 64, y1: 32 }, 64)).toBe(64);
+    expect(cellSize({ x0: 0, y0: 0, x1: 480, y1: 192 }, 64)).toBe(64); // round(64/6/64)=0 -> floor at B
+    expect(cellSize({ x0: 0, y0: 0, x1: 900, y1: 800 }, 64)).toBe(128); // round(800/6/64)=2 -> 128
   });
 });
 
@@ -44,7 +50,7 @@ describe('erase', () => {
         img.data[p + 2] = v;
       }
     }
-    const c: Core = { core: { x0: 0, y0: 0, x1: 32, y1: 16 }, hide: null, w: 32, h: 16 };
+    const c: Core = { core: { x0: 0, y0: 0, x1: 32, y1: 16 }, hide: null, w: 32, h: 16, b: MCU };
     const { shape, canvas, rng } = coreShape(c, 42);
     erase(img, c, shape, canvas, rng);
     for (const [x0, tone] of [[0, 100], [16, 200]] as const) {
@@ -68,8 +74,8 @@ describe('erase', () => {
   });
 
   it('detail independence: +20/-20 on R of two pixels in the same cell -> byte-identical output', () => {
-    const c: Core = { core: { x0: 0, y0: 0, x1: 64, y1: 64 }, hide: null, w: 64, h: 64 };
-    const size = cellSize(c.core); // 16
+    const c: Core = { core: { x0: 0, y0: 0, x1: 64, y1: 64 }, hide: null, w: 64, h: 64, b: MCU };
+    const size = cellSize(c.core, MCU); // 16
     const a = noisyImg(64, 64, 5);
     erase(a, c, shapeOf(c, c.core, 0, new Rng(7)), c.core, new Rng(7));
     const b = noisyImg(64, 64, 5);
@@ -90,7 +96,7 @@ describe('erase', () => {
     const blocks = new Uint8Array(cols * rows);
     blocks[0] = 1; // block (0,0)
     blocks[2] = 1; // block (2,0); (1,0) is a gap
-    const c = coreOf({ id: 1, kind: 'brush', blocks, cols, rows }, W, H)!;
+    const c = coreOf({ id: 1, kind: 'brush', blocks, cols, rows }, W, H, MCU)!;
     expect(Array.from(c.hide!)).toEqual([1, 0, 1]);
 
     const img = noisyImg(W, H, 9);
@@ -117,7 +123,7 @@ describe('erase', () => {
     const cols = Math.ceil(W / MCU), rows = Math.ceil(H / MCU);
     const blocks = new Uint8Array(cols * rows);
     blocks[cols + 6] = 1; // block (6,1), clipped by the image edge
-    const c = coreOf({ id: 4, kind: 'brush', blocks, cols, rows }, W, H)!;
+    const c = coreOf({ id: 4, kind: 'brush', blocks, cols, rows }, W, H, MCU)!;
     const img = noisyImg(W, H, 21);
     const before = cloneImg(img);
     erase(img, c, shapeOf(c, c.core, 0, new Rng(2)), c.core, new Rng(2));
@@ -138,7 +144,7 @@ describe('erase', () => {
   it('same seed -> same output', () => {
     const a = noisyImg(48, 32, 1);
     const b = cloneImg(a);
-    const c: Core = { core: { x0: 0, y0: 0, x1: 48, y1: 32 }, hide: null, w: 48, h: 32 };
+    const c: Core = { core: { x0: 0, y0: 0, x1: 48, y1: 32 }, hide: null, w: 48, h: 32, b: MCU };
     erase(a, c, shapeOf(c, c.core, 0, new Rng(11)), c.core, new Rng(11));
     erase(b, c, shapeOf(c, c.core, 0, new Rng(11)), c.core, new Rng(11));
     expect(a.data).toEqual(b.data);
@@ -146,7 +152,7 @@ describe('erase', () => {
 
   it('covers the whole shape, not just the core (spec §5.8)', () => {
     const W = 128, H = 128;
-    const c: Core = { core: { x0: 48, y0: 48, x1: 80, y1: 80 }, hide: null, w: 32, h: 32 };
+    const c: Core = { core: { x0: 48, y0: 48, x1: 80, y1: 80 }, hide: null, w: 32, h: 32, b: MCU };
     const canvas: Rect = { x0: 16, y0: 16, x1: 112, y1: 112 };
     const rng = new Rng(4);
     const shape = shapeOf(c, canvas, 3, rng);

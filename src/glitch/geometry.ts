@@ -1,23 +1,27 @@
 import type { Rect } from '../img.ts';
 import { MCU, type Core, type Region, type Settings } from '../types.ts';
 
-const down16 = (v: number) => Math.floor(v / MCU) * MCU;
-const up16 = (v: number) => Math.ceil(v / MCU) * MCU;
+const downB = (v: number, B: number) => Math.floor(v / B) * B;
+const upB = (v: number, B: number) => Math.ceil(v / B) * B;
 
-export function coreOf(r: Region, W: number, H: number): Core | null {
+/** B is the block size in image px = MCU * scale (spec §5.9); brush grids stay 16 px in the UI. */
+export function coreOf(r: Region, W: number, H: number, B: number): Core | null {
   if (r.kind === 'rect') {
     // spec §5.4: w/h are the box size after clamping to the image, before grid snapping
     const bx0 = Math.max(r.x, 0), bx1 = Math.min(r.x + r.w, W);
     const by0 = Math.max(r.y, 0), by1 = Math.min(r.y + r.h, H);
     if (bx1 - bx0 <= 0 || by1 - by0 <= 0) return null;
     return {
-      core: { x0: down16(bx0), y0: down16(by0), x1: Math.min(W, up16(bx1)), y1: Math.min(H, up16(by1)) },
+      core: { x0: downB(bx0, B), y0: downB(by0, B), x1: Math.min(W, upB(bx1, B)), y1: Math.min(H, upB(by1, B)) },
       hide: null,
       w: bx1 - bx0,
       h: by1 - by0,
+      b: B,
     };
   }
-  // brush: the core is the bbox of the hidden blocks (clipped to the image at the last block)
+  // brush: the bbox of the hidden 16 px blocks, snapped OUTWARD to the B grid; a B
+  // block is hidden if any 16 px block inside it is (spec §5.9). w/h stay the 16 px
+  // bbox size (spec §5.4: pre-snap), so bleed sizing ignores the snap.
   let minC = -1, minR = -1, maxC = -1, maxR = -1;
   for (let row = 0; row < r.rows; row++) {
     for (let col = 0; col < r.cols; col++) {
@@ -32,22 +36,40 @@ export function coreOf(r: Region, W: number, H: number): Core | null {
     }
   }
   if (minC < 0) return null;
-  const cols = maxC - minC + 1, rows = maxR - minR + 1;
-  const hide = new Uint8Array(cols * rows);
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) hide[row * cols + col] = r.blocks[(minR + row) * r.cols + minC + col];
+  const c0 = Math.floor((minC * MCU) / B), c1 = Math.ceil(((maxC + 1) * MCU) / B);
+  const r0 = Math.floor((minR * MCU) / B), r1 = Math.ceil(((maxR + 1) * MCU) / B);
+  const bCols = c1 - c0, bRows = r1 - r0;
+  const hide = new Uint8Array(bCols * bRows);
+  const per = B / MCU; // 16 px blocks per B block, per axis
+  for (let j = 0; j < bRows; j++) {
+    for (let i = 0; i < bCols; i++) {
+      for (let lj = 0; lj < per; lj++) {
+        for (let li = 0; li < per; li++) {
+          const c = (c0 + i) * per + li;
+          const row = (r0 + j) * per + lj;
+          // outside the bbox nothing is ever set; the guard also keeps c/row in bounds
+          if (c >= minC && c <= maxC && row >= minR && row <= maxR && r.blocks[row * r.cols + c] !== 0) {
+            hide[j * bCols + i] = 1;
+          }
+        }
+      }
+    }
   }
   return {
-    core: { x0: minC * MCU, y0: minR * MCU, x1: Math.min(W, (maxC + 1) * MCU), y1: Math.min(H, (maxR + 1) * MCU) },
+    core: { x0: c0 * B, y0: r0 * B, x1: Math.min(W, c1 * B), y1: Math.min(H, r1 * B) },
     hide,
-    w: cols * MCU,
-    h: rows * MCU,
+    w: (maxC - minC + 1) * MCU,
+    h: (maxR - minR + 1) * MCU,
+    b: B,
   };
 }
 
 export function canvasOf(c: Core, s: Settings, W: number, H: number): Rect {
-  const bw = up16(Math.trunc(c.w * 1.2 * s.bleed) + MCU * s.jag);
-  const bh = up16(Math.trunc(c.h * 0.8 * s.bleed));
+  const B = c.b;
+  // spec §5.9 fix: jag+1 blocks of margin on both axes, so the ragged shape's walks
+  // and sparks fit even at bleed 0 (the vertical term had no jag part before)
+  const bw = upB(Math.trunc(c.w * 1.2 * s.bleed), B) + B * (s.jag + 1);
+  const bh = upB(Math.trunc(c.h * 0.8 * s.bleed), B) + B * (s.jag + 1);
   return {
     x0: Math.max(0, c.core.x0 - bw),
     y0: Math.max(0, c.core.y0 - bh),
@@ -57,9 +79,9 @@ export function canvasOf(c: Core, s: Settings, W: number, H: number): Rect {
 }
 
 export function inHide(c: Core, x: number, y: number): boolean {
-  const { core, hide } = c;
+  const { core, hide, b } = c;
   if (x < core.x0 || x >= core.x1 || y < core.y0 || y >= core.y1) return false;
   if (hide === null) return true;
-  const cols = Math.ceil((core.x1 - core.x0) / MCU);
-  return hide[Math.floor((y - core.y0) / MCU) * cols + Math.floor((x - core.x0) / MCU)] === 1;
+  const cols = Math.ceil((core.x1 - core.x0) / b);
+  return hide[Math.floor((y - core.y0) / b) * cols + Math.floor((x - core.x0) / b)] === 1;
 }

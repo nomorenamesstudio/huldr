@@ -9,12 +9,13 @@ import { MCU, type BrushRegion, type RectRegion, type Region, type Settings } fr
 const W = 320;
 const H = 240;
 
-// plan: seeds {1,2,3} × bleed {0,2} × scramble {on,off}, jag 2, intensity 0.7
+// plan: seeds {1,2,3} × bleed {0,2} × scramble {on,off} × scale {1,2,4}, jag 2, intensity 0.7
 const MATRIX: Settings[] = [];
 for (const seed of [1, 2, 3])
   for (const bleed of [0, 2])
     for (const scramble of [true, false])
-      MATRIX.push({ intensity: 0.7, bleed, jag: 2, seed, scramble });
+      for (const scale of [1, 2, 4])
+        MATRIX.push({ intensity: 0.7, bleed, jag: 2, seed, scramble, scale });
 
 const RECT: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 60 };
 
@@ -68,16 +69,19 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
 
 describe('applyRegion', () => {
   it('returns the canvas rect it touched; a region outside the image returns null', () => {
-    const s: Settings = { intensity: 0.7, bleed: 0, jag: 2, seed: 1, scramble: true };
+    const s: Settings = { intensity: 0.7, bleed: 0, jag: 2, seed: 1, scramble: true, scale: 1 };
     const out = noisyImg(W, H, 1);
-    expect(applyRegion(out, RECT, s)).toEqual({ x0: 16, y0: 32, x1: 192, y1: 112 });
+    // spec §5.9 fix: jag+1 blocks of margin on both axes, so bleed 0 gives 48 px around the core
+    expect(applyRegion(out, RECT, s)).toEqual({ x0: 0, y0: 0, x1: 208, y1: 160 });
     expect(applyRegion(out, { id: 9, kind: 'rect', x: -60, y: -60, w: 40, h: 40 }, s)).toBeNull();
   });
 });
 
 describe('renderAll', () => {
   for (const s of MATRIX) {
-    it(`deterministic: two renders are byte-identical (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble})`, () => {
+    const B = MCU * s.scale; // block size in image px (spec §5.9)
+
+    it(`deterministic: two renders are byte-identical (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble}, scale ${s.scale})`, () => {
       const src = noisyImg(W, H, 11);
       const a = renderAll(src, [RECT, BRUSH], s);
       const b = renderAll(src, [RECT, BRUSH], s);
@@ -85,30 +89,30 @@ describe('renderAll', () => {
       expect(a.dirty).toEqual(b.dirty);
     });
 
-    it(`containment: outside all canvas rects equals the source (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble})`, () => {
+    it(`containment: outside all canvas rects equals the source (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble}, scale ${s.scale})`, () => {
       const src = noisyImg(W, H, 12);
       const r = renderAll(src, [RECT, BRUSH], s);
       expect(r.dirty.length).toBe(2);
       expect(outsideDirtyDiffers(r, src)).toBe(0);
     });
 
-    it(`detail independence rect: perturbed cells -> identical whole output (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble})`, () => {
+    it(`detail independence rect: perturbed cells -> identical whole output (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble}, scale ${s.scale})`, () => {
       const src = noisyImg(W, H, 13);
-      const core = coreOf(RECT, W, H)!;
-      expectDetailIndependent(src, [RECT], (img) => perturbCells(img, core, cellSize(core.core)), s);
+      const core = coreOf(RECT, W, H, B)!;
+      expectDetailIndependent(src, [RECT], (img) => perturbCells(img, core, cellSize(core.core, B)), s);
     });
 
-    it(`detail independence brush: perturbed cells -> identical whole output (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble})`, () => {
+    it(`detail independence brush: perturbed cells -> identical whole output (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble}, scale ${s.scale})`, () => {
       const src = noisyImg(W, H, 14);
-      const core = coreOf(BRUSH, W, H)!;
-      const size = cellSize({ x0: 0, y0: 0, x1: core.w, y1: core.h }); // hide-mask bbox, as in erase
+      const core = coreOf(BRUSH, W, H, B)!;
+      const size = cellSize({ x0: 0, y0: 0, x1: core.w, y1: core.h }, B); // hide-mask bbox, as in erase
       expectDetailIndependent(src, [BRUSH], (img) => perturbCells(img, core, size), s);
     });
   }
 
   it("regions are independent: moving B 100 px leaves A's canvas area identical", () => {
     const src = noisyImg(W, H, 15);
-    const s: Settings = { intensity: 0.7, bleed: 0, jag: 2, seed: 5, scramble: true };
+    const s: Settings = { intensity: 0.7, bleed: 0, jag: 2, seed: 5, scramble: true, scale: 1 };
     const A: RectRegion = { id: 1, kind: 'rect', x: 20, y: 20, w: 80, h: 60 };
     const B: RectRegion = { id: 2, kind: 'rect', x: 20, y: 180, w: 80, h: 60 };
     const Bmoved: RectRegion = { id: 2, kind: 'rect', x: 120, y: 180, w: 80, h: 60 };
@@ -138,7 +142,7 @@ describe('renderAll', () => {
     const src = noisyImg(96, 64, 3);
     const region: RectRegion = { id: 1, kind: 'rect', x: 16, y: 16, w: 48, h: 32 };
     for (let seed = 0; seed < 1000; seed++) {
-      const r = renderAll(src, [region], { intensity: 1, bleed: 2, jag: 2, seed, scramble: true });
+      const r = renderAll(src, [region], { intensity: 1, bleed: 2, jag: 2, seed, scramble: true, scale: 1 });
       expect(r.image.width).toBe(96);
       expect(r.image.height).toBe(64);
       expect(r.dirty.length).toBe(1);
@@ -151,7 +155,22 @@ describe('renderAll', () => {
       { id: 1, kind: 'rect', x: 1200, y: 900, w: 600, h: 200 },
       { id: 2, kind: 'rect', x: 3000, y: 2000, w: 600, h: 200 },
     ];
-    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 1, scramble: true };
+    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 1, scramble: true, scale: 1 };
+    const t0 = performance.now();
+    const r = renderAll(src, regions, s);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(r.image.width).toBe(6000);
+    expect(r.image.height).toBe(4000);
+    expect(r.dirty.length).toBe(2);
+  }, 30000);
+
+  it.skipIf(process.env.CI)('24 MP with 2 regions renders under 2000 ms at scale 4', () => {
+    const src = smoothImg(6000, 4000);
+    const regions: RectRegion[] = [
+      { id: 1, kind: 'rect', x: 1200, y: 900, w: 600, h: 200 },
+      { id: 2, kind: 'rect', x: 3000, y: 2000, w: 600, h: 200 },
+    ];
+    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 1, scramble: true, scale: 4 };
     const t0 = performance.now();
     const r = renderAll(src, regions, s);
     expect(performance.now() - t0).toBeLessThan(2000);
@@ -162,41 +181,45 @@ describe('renderAll', () => {
 });
 
 describe('Review Focus 1: edges and odd sizes', () => {
+  // scale 2 exercises the edge-replicated downscale / cropped upscale path on the
+  // image-edge-clamped canvas (the canvas is not divisible by the scale there)
   const EDGE: Settings[] = [
-    { intensity: 0.7, bleed: 0, jag: 2, seed: 1, scramble: true },
-    { intensity: 0.7, bleed: 2, jag: 2, seed: 2, scramble: true },
+    { intensity: 0.7, bleed: 0, jag: 2, seed: 1, scramble: true, scale: 1 },
+    { intensity: 0.7, bleed: 2, jag: 2, seed: 2, scramble: true, scale: 1 },
+    { intensity: 0.7, bleed: 2, jag: 2, seed: 3, scramble: true, scale: 2 },
   ];
   for (const s of EDGE) {
-    it(`1001x667, region past the bottom-right edge: no throw, containment, detail independence (bleed ${s.bleed})`, () => {
+    const B = MCU * s.scale;
+    it(`1001x667, region past the bottom-right edge: no throw, containment, detail independence (bleed ${s.bleed}, scale ${s.scale})`, () => {
       const src = noisyImg(1001, 667, 7);
       const R: RectRegion = { id: 1, kind: 'rect', x: 980, y: 640, w: 60, h: 60 };
       const r = renderAll(src, [R], s);
       expect(r.dirty.length).toBe(1);
       expect(outsideDirtyDiffers(r, src)).toBe(0);
-      const core = coreOf(R, 1001, 667)!;
-      expectDetailIndependent(src, [R], (img) => perturbCells(img, core, cellSize(core.core)), s);
+      const core = coreOf(R, 1001, 667, B)!;
+      expectDetailIndependent(src, [R], (img) => perturbCells(img, core, cellSize(core.core, B)), s);
     });
 
-    it(`20x20 image fully covered: no throw, containment, detail independence (bleed ${s.bleed})`, () => {
+    it(`20x20 image fully covered: no throw, containment, detail independence (bleed ${s.bleed}, scale ${s.scale})`, () => {
       const src = noisyImg(20, 20, 8);
       const R: RectRegion = { id: 1, kind: 'rect', x: 2, y: 2, w: 30, h: 30 };
       const r = renderAll(src, [R], s);
       expect(r.dirty.length).toBe(1);
       expect(outsideDirtyDiffers(r, src)).toBe(0);
-      const core = coreOf(R, 20, 20)!;
-      expectDetailIndependent(src, [R], (img) => perturbCells(img, core, cellSize(core.core)), s);
+      const core = coreOf(R, 20, 20, B)!;
+      expectDetailIndependent(src, [R], (img) => perturbCells(img, core, cellSize(core.core, B)), s);
     });
   }
 });
 
 describe('Review Focus 3: overlapping regions', () => {
   for (const s of MATRIX) {
-    it(`perturbing only A's cells: whole [A,B] output identical (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble})`, () => {
+    it(`perturbing only A's cells: whole [A,B] output identical (seed ${s.seed}, bleed ${s.bleed}, scramble ${s.scramble}, scale ${s.scale})`, () => {
       const src = noisyImg(W, H, 16);
       const A: RectRegion = { id: 1, kind: 'rect', x: 40, y: 60, w: 100, h: 60 };
       const B: RectRegion = { id: 2, kind: 'rect', x: 100, y: 80, w: 100, h: 60 };
-      const core = coreOf(A, W, H)!;
-      expectDetailIndependent(src, [A, B], (img) => perturbCells(img, core, cellSize(core.core)), s);
+      const core = coreOf(A, W, H, MCU * s.scale)!;
+      expectDetailIndependent(src, [A, B], (img) => perturbCells(img, core, cellSize(core.core, MCU * s.scale)), s);
     });
   }
 });

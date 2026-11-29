@@ -20,3 +20,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: app shell with drop/paste/pick loading, zoom and pan, live controls, hold-to-compare and JPEG export.
 - 2026-11-29 Feature: ragged block-shaped glitch outline with sparks and slips instead of a rectangle; corrupt blocks keep their neighbour colour.
 - 2026-11-29 Feature: rectangle and brush tools, region panel (delete, re-roll), on-device eye auto-detect button, offline service worker registration.
+- 2026-11-29 Feature: block size setting (1x-4x, 16-64 px blocks, auto by photo size); jag edges no longer flatten at bleed 0.

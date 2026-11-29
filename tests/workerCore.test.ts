@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canvasOf, coreOf } from '../src/glitch/geometry.ts';
 import { type Img } from '../src/img.ts';
 import { decodeJpeg } from '../src/jpeg/decoder.ts';
-import { DEFAULTS, type RectRegion } from '../src/types.ts';
+import { DEFAULTS, MCU, type RectRegion } from '../src/types.ts';
 import { handleMessage, type WorkerState } from '../src/workerCore.ts';
 import { noisyImg } from './helpers.ts';
 
@@ -16,7 +16,8 @@ function stateWith(img?: Img): WorkerState {
 }
 
 function canvasFor(r: RectRegion): { x0: number; y0: number; x1: number; y1: number } {
-  const c = coreOf(r, W, H);
+  // B as in applyRegion (spec §5.9): the block size comes from the settings
+  const c = coreOf(r, W, H, MCU * DEFAULTS.scale);
   if (c === null) throw new Error('region hides nothing');
   return canvasOf(c, DEFAULTS, W, H);
 }

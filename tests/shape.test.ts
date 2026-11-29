@@ -9,11 +9,11 @@ const CW = 14;
 const CH = 10;
 const CANVAS: Rect = { x0: 32, y0: 16, x1: 32 + CW * MCU, y1: 16 + CH * MCU };
 const CORE: Rect = { x0: 32 + 3 * MCU, y0: 16 + 2 * MCU, x1: 32 + 9 * MCU, y1: 16 + 5 * MCU };
-const RECT_CORE: Core = { core: CORE, hide: null, w: 6 * MCU, h: 3 * MCU };
+const RECT_CORE: Core = { core: CORE, hide: null, w: 6 * MCU, h: 3 * MCU, b: MCU };
 
 // brush over the same bbox: hidden blocks (0,0), (2,0), (3,1), (5,1), (1,2), (2,2)
 const BRUSH_HIDE = new Uint8Array([1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0]);
-const BRUSH_CORE: Core = { core: CORE, hide: BRUSH_HIDE, w: 6 * MCU, h: 3 * MCU };
+const BRUSH_CORE: Core = { core: CORE, hide: BRUSH_HIDE, w: 6 * MCU, h: 3 * MCU, b: MCU };
 
 function inCoreBlock(c: Core, i: number, j: number): boolean {
   // canvas block (i,j) against the core block grid
@@ -61,7 +61,7 @@ describe('shapeOf', () => {
 
   it('never leaves the canvas grid: core flush with the canvas and image-edge clips (jag 5)', () => {
     // canvas exactly the core: every extension must clip
-    const flush: Core = { core: { x0: 32, y0: 16, x1: 32 + 4 * MCU, y1: 16 + 2 * MCU }, hide: null, w: 64, h: 32 };
+    const flush: Core = { core: { x0: 32, y0: 16, x1: 32 + 4 * MCU, y1: 16 + 2 * MCU }, hide: null, w: 64, h: 32, b: MCU };
     const sh = shapeOf(flush, flush.core, 5, new Rng(3));
     expect(sh.cols).toBe(4);
     expect(sh.rows).toBe(2);
@@ -69,7 +69,7 @@ describe('shapeOf', () => {
     expect(Array.from(sh.blocks)).toEqual(Array.from(new Uint8Array(8).fill(1)));
 
     // canvas cut by the image edge (1001x667-style partial blocks)
-    const odd: Core = { core: { x0: 976, y0: 640, x1: 1001, y1: 667 }, hide: null, w: 25, h: 27 };
+    const odd: Core = { core: { x0: 976, y0: 640, x1: 1001, y1: 667 }, hide: null, w: 25, h: 27, b: MCU };
     const shOdd = shapeOf(odd, odd.core, 5, new Rng(3));
     expect(shOdd.cols).toBe(2);
     expect(shOdd.rows).toBe(2);
