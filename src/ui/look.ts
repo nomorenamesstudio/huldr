@@ -69,7 +69,6 @@ export function mountLook(
     <div class="drag-zone">
       <div class="grab" aria-hidden="true"></div>
       <div class="sheet-head"><h2 id="look-title">Look</h2><button type="button" class="icon-btn close" aria-label="Close Look">${ICON.close}</button></div>
-      <p class="sub">Changes how the glitch looks. The hidden area stays erased whatever you pick.</p>
     </div>
     <div class="rows"></div>`;
   host.append(scrim, el);

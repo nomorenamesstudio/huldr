@@ -248,7 +248,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   transition: transform 0.25s var(--ease), visibility 0s 0.25s;
 }
 .sheet.open { transform: none; visibility: visible; transition: transform 0.25s var(--ease); }
-.grab { width: 40px; height: 17px; border-radius: 3px; background: rgba(238, 236, 230, 0.38); margin: 0 auto 12px; cursor: grab; touch-action: none; padding: 6px 0; background-clip: content-box; }
+.grab { width: 64px; height: 17px; margin: 0 auto 8px; cursor: grab; touch-action: none; display: grid; place-items: center; }
+.grab::before { content: ''; width: 40px; height: 5px; border-radius: 999px; background: rgba(238, 236, 230, 0.38); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .sheet h2 { font-size: 18px; font-weight: 600; }
 .sheet .sub { color: var(--ash); font-size: 14px; margin-bottom: 8px; }

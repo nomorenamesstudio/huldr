@@ -1,3 +1,8 @@
+/** A touch only becomes a sheet pull once it clearly heads down (not a wobble, not sideways). */
+export function isPull(dx: number, dy: number): boolean {
+  return dy > 10 && dy > Math.abs(dx) * 1.5;
+}
+
 /** Whether a downward drag should close a sheet: far enough, or a quick flick. */
 export function shouldClose(dy: number, ms: number): boolean {
   return dy > 80 || (dy > 24 && dy / Math.max(1, ms) > 0.5);
@@ -38,13 +43,19 @@ export function dragToClose(sheet: HTMLElement, zone: HTMLElement, close: () => 
  * because pointer events get cancelled as soon as the browser starts scrolling.
  */
 export function dragBodyToClose(sheet: HTMLElement, body: HTMLElement, close: () => void, enabled: () => boolean): void {
-  let start: { y: number; t: number } | null = null;
+  let start: { x: number; y: number; t: number } | null = null;
   let dragging = false;
   body.addEventListener(
     'touchstart',
     (e) => {
-      if (!enabled() || e.touches.length !== 1) return;
-      start = body.scrollTop <= 0 ? { y: e.touches[0].clientY, t: performance.now() } : null;
+      // controls keep their own gestures: never steal a slider, switch or button
+      const onControl = (e.target as HTMLElement).closest('input, button, select, .seg, .toggle');
+      if (!enabled() || e.touches.length !== 1 || onControl) {
+        start = null;
+        return;
+      }
+      const t = e.touches[0];
+      start = body.scrollTop <= 0 ? { x: t.clientX, y: t.clientY, t: performance.now() } : null;
       dragging = false;
     },
     { passive: true },
@@ -54,9 +65,13 @@ export function dragBodyToClose(sheet: HTMLElement, body: HTMLElement, close: ()
     (e) => {
       if (!start) return;
       const dy = e.touches[0].clientY - start.y;
-      if (!dragging && (dy <= 0 || body.scrollTop > 0)) {
-        start = null; // scrolling up into the content: let the browser scroll
-        return;
+      const dx = e.touches[0].clientX - start.x;
+      if (!dragging) {
+        if (dy <= 0 || body.scrollTop > 0 || Math.abs(dx) > Math.abs(dy)) {
+          start = null; // scrolling into the content, or sideways: not ours
+          return;
+        }
+        if (!isPull(dx, dy)) return; // not decided yet
       }
       dragging = true;
       e.preventDefault(); // we own this gesture now: no scroll bounce

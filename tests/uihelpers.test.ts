@@ -131,3 +131,14 @@ describe('sheet drag to close', () => {
     expect(shouldClose(-120, 100)).toBe(false);
   });
 });
+
+import { isPull } from '../src/ui/sheetdrag.ts';
+
+describe('sheet pull intent', () => {
+  it('needs a clear downward move', () => {
+    expect(isPull(0, 30)).toBe(true);
+    expect(isPull(2, 8)).toBe(false); // a wobble
+    expect(isPull(30, 30)).toBe(false); // diagonal, could be a slider
+    expect(isPull(0, -30)).toBe(false);
+  });
+});

@@ -46,3 +46,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Change: a new photo starts from the default look; Variation is one line with a Re-roll button.
 - 2026-11-29 Fix: secondary buttons inside sheets have enough contrast to read as buttons.
 - 2026-11-29 Fix: the Look sheet header and handle stay put while its settings scroll; pulling down at the top of the settings closes it; the Save sheet drags closed by its header too.
+- 2026-11-29 Fix: sliders and switches in the Look sheet no longer trigger the pull-to-close; rounded handle; no intro line.
