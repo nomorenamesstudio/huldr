@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "predev": "node scripts/copy-mediapipe.mjs",
     "build": "vite build",
+    "prebuild": "node scripts/copy-mediapipe.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },

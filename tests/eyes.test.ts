@@ -48,3 +48,23 @@ describe('eyeBoxes', () => {
     expect(eyeBoxes([], g, 1000, 1000, 'perEye', true)).toEqual([]);
   });
 });
+
+describe('scaleBoxes', () => {
+  it('scales up by factor; floor start, ceil end', () => {
+    expect(scaleBoxes([box(1, 1, 3, 3)], 2, 100, 100)).toEqual([box(2, 2, 6, 6)]);
+    expect(scaleBoxes([box(0.11, 0.11, 0.5, 0.5)], 10, 100, 100)).toEqual([box(1, 1, 6, 6)]);
+    expect(scaleBoxes([box(1, 2, 3, 4)], 0.5, 100, 100)).toEqual([box(0, 1, 2, 2)]);
+  });
+
+  it('factor 1 is identity', () => {
+    expect(scaleBoxes([box(3, 4, 5, 6)], 1, 100, 100)).toEqual([box(3, 4, 5, 6)]);
+  });
+
+  it('clamps to the image', () => {
+    expect(scaleBoxes([box(45, 45, 5, 5)], 2, 100, 100)).toEqual([box(90, 90, 10, 10)]);
+    expect(scaleBoxes([box(95, 95, 10, 10)], 2, 100, 100)).toEqual([box(100, 100, 0, 0)]);
+    expect(scaleBoxes([box(-5, -5, 8, 8)], 2, 100, 100)).toEqual([box(0, 0, 6, 6)]);
+  });
+});
+
+import { scaleBoxes } from '../src/detect/faces.ts';
