@@ -149,20 +149,12 @@ export function mountLook(
     opts.onChange(true);
   });
 
-  const vr = row(`<div class="lab"><label for="look-seed">Variation</label><input id="look-seed" class="seed" type="number" inputmode="numeric" min="0" aria-describedby="look-seed-h"></div>
-    <p class="hint" id="look-seed-h">Same photo, a different glitch.</p>
+  // the seed itself stays internal: people want "a different glitch", not a number
+  const vr = row(`<div class="lab"><span>Variation</span></div>
+    <p class="hint">Same photo, a different glitch.</p>
     <button type="button" class="btn ghost wide-s">${ICON.dice}<span>Shuffle all</span></button>`);
-  const seedIn = vr.querySelector<HTMLInputElement>('input')!;
-  seedIn.value = String(s.seed);
-  seedIn.addEventListener('change', () => {
-    const n = Math.floor(Number(seedIn.value));
-    if (Number.isFinite(n) && n >= 0) s.seed = n % 2 ** 31;
-    seedIn.value = String(s.seed);
-    opts.onChange(true);
-  });
   vr.querySelector('.btn')!.addEventListener('click', () => {
     s.seed = Math.floor(Math.random() * 2 ** 31);
-    seedIn.value = String(s.seed);
     opts.onShuffleAll();
   });
 

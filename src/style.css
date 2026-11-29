@@ -131,13 +131,6 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .empty-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .empty .fine { color: var(--ash); font-size: 14px; }
 @media (pointer: coarse) { .drop-hint { display: none; } }
-/* Variation: the number sits where other rows show their value, still editable */
-.seed {
-  width: 12ch; text-align: right; padding: 2px 4px; border: 1px solid transparent; border-radius: 6px;
-  background: none; color: var(--ash); font-size: 14px; font-variant-numeric: tabular-nums; -moz-appearance: textfield;
-}
-.seed:hover, .seed:focus { border-color: var(--rule); color: var(--bone); }
-.seed::-webkit-inner-spin-button, .seed::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .btn.wide-s { width: 100%; margin-top: 10px; }
 
 /* example thumbnails on the start screen */
