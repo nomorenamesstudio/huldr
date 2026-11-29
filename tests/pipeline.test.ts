@@ -6,9 +6,6 @@ import { applyRegion, renderAll } from '../src/glitch/pipeline.ts';
 import { noisyImg, perturbCells, smoothImg } from './helpers.ts';
 import { MCU, type BrushRegion, type RectRegion, type Region, type Settings } from '../src/types.ts';
 
-// no @types/node in the repo (plan: no new dev dependencies)
-declare const process: { env: Record<string, string | undefined> };
-
 const W = 320;
 const H = 240;
 

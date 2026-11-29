@@ -1,16 +1,8 @@
 // Dev/visual-checkpoint CLI: render the glitch pipeline on a P6 PPM (Task 7 step 5).
+import { readFileSync, writeFileSync } from 'node:fs';
 import { renderAll } from '../src/glitch/pipeline.ts';
 import type { RectRegion, Settings } from '../src/types.ts';
 import { readPpm, writePpm } from './ppm.ts';
-
-// shortcut: no @types/node in the repo (the plan adds no dev dependencies), so
-// `process` is declared by hand and fs comes through a non-literal specifier.
-// Drop both and import the built-ins normally once @types/node exists.
-declare const process: { argv: string[]; exit(code?: number): never };
-const fs = (await import('node:fs' as string)) as {
-  readFileSync(path: string): Uint8Array;
-  writeFileSync(path: string, data: Uint8Array): void;
-};
 
 function fail(msg: string): never {
   console.error(msg);
@@ -57,6 +49,6 @@ if (seed === null) seed = Math.floor(Math.random() * 2 ** 31);
 
 const regions: RectRegion[] = boxes.map((b, i) => ({ id: i + 1, kind: 'rect', ...b }));
 const s: Settings = { intensity, bleed, jag, seed, scramble };
-const { image } = renderAll(readPpm(fs.readFileSync(inPath)), regions, s);
-fs.writeFileSync(outPath, writePpm(image));
+const { image } = renderAll(readPpm(readFileSync(inPath)), regions, s);
+writeFileSync(outPath, writePpm(image));
 console.log(`censored ${boxes.length} region(s) -> ${outPath} (seed ${seed})`);
