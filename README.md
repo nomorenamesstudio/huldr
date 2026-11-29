@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/images/header.png" alt="huldr: a photo of a woman whose eyes are covered by a colourful JPEG glitch, next to the huldr wordmark" width="100%"></p>
-<p align="center"><sub>Photo by [Good Faces](https://unsplash.com/photos/xmSWVeGEnJw) on Unsplash</sub></p>
+<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
 # huldr: hide eyes and faces in photos with a glitch
 
@@ -19,7 +19,7 @@ huldr is a free, open-source photo censor that runs in your browser. It erases t
     <td align="center">After one tap on Find eyes</td>
   </tr>
 </table>
-<p align="center"><sub>Photo by [Good Faces](https://unsplash.com/photos/xmSWVeGEnJw) on Unsplash</sub></p>
+<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
 ## Why it exists
 
@@ -32,7 +32,7 @@ That’s a testable claim, not a promise. The [detail-independence test](docs/AR
 ## How to use it
 
 <p align="center"><img src="docs/images/editor-desktop.jpg" alt="huldr on a computer: the photo in the middle, the tool bar at the bottom and the floating Look panel on the right" width="100%"></p>
-<p align="center"><sub>Photo by [Good Faces](https://unsplash.com/photos/xmSWVeGEnJw) on Unsplash</sub></p>
+<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
 1. **Load** a photo: tap Choose a photo, drop it in or paste it. JPEG, PNG and WebP. No photo handy? Pick one under “Try an example”.
 2. **Cover** what to hide with the tools at the bottom: **Box** (drag a rectangle), **Paint** and **Erase** (a brush with a size slider) or **Find eyes** (one tap, one box per face; choose Both eyes or Each eye, with or without eyebrows). Tap a box for **New glitch** or **Delete**.
@@ -49,7 +49,7 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
     <td width="33%"><img src="docs/images/look-phone.jpg" alt="The see-through Look sheet on a phone, with the glitched photo visible behind it"></td>
   </tr>
 </table>
-<p align="center"><sub>Example photos by [Good Faces](https://unsplash.com/photos/xmSWVeGEnJw), [Rachel McDermott](https://unsplash.com/photos/0fN7Fxv1eWA) and [Blake Carpenter](https://unsplash.com/photos/9ooMr_r7BlY) on Unsplash</sub></p>
+<p align="center"><sub>Example photos by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a>, <a href="https://unsplash.com/photos/0fN7Fxv1eWA">Rachel McDermott</a> and <a href="https://unsplash.com/photos/9ooMr_r7BlY">Blake Carpenter</a> on Unsplash</sub></p>
 
 ## Privacy facts
 
