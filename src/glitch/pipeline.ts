@@ -3,6 +3,7 @@ import { encodeJpeg } from '../jpeg/encoder.ts';
 import { decodeJpeg } from '../jpeg/decoder.ts';
 import { hashSeed, Rng } from '../rng.ts';
 import { drags, slips, streaks, tears } from './bleed.ts';
+import { autoMono, greyShape, toGrey } from './colour.ts';
 import { corrupt } from './corrupt.ts';
 import { canvasOf, coreOf } from './geometry.ts';
 import { erase } from './erase.ts';
@@ -44,9 +45,15 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
   const shape = shapeOf(c, canvas, s.jag, rng);
   const sr = shapeRect(shape, cw, ch, B);
 
+  // spec §5.10: 'mono' renders brightness only; 'auto' decides per region from
+  // the pre-erase canvas pixels outside the shape (trust boundary: any value
+  // but the three known ones falls back to 'auto', the default)
+  const mono = s.colour === 'mono' || (s.colour !== 'colour' && autoMono(out, shape, canvas, B));
+
   // spec §5.1 step 4 + §5.2: the erased shape is written into `out` before any
   // later step reads it, so tears and slips can only ever move erased pixels.
   erase(out, c, shape, canvas, rng);
+  if (mono) greyShape(out, shape, canvas, B); // spec §5.10: tears then only ever move grey erased pixels
 
   const o = cropImg(out, canvas); // full resolution, holds the erased shape
   const copy = boxDownscale(o, scale); // small space; a plain copy at scale 1
@@ -68,6 +75,7 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
   }
   if (gs === null) gs = copy; // fallback like glitchcensor.py:144: scrambled only
   const g = scale === 1 ? gs : nearestUpscale(gs, scale, cw, ch);
+  if (mono) toGrey(g); // spec §5.10: everything downstream that copies from G is grey automatically
 
   // composite mask: the shape blocks expanded to B×B pixel squares (the
   // nearest-upscale of the small 16 px mask); streaks add to it below

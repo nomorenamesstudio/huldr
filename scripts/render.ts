@@ -10,7 +10,7 @@ function fail(msg: string): never {
 }
 
 const USAGE =
-  'usage: node scripts/render.ts in.ppm out.ppm --box x,y,w,h [--box ...] [--seed N] [--intensity F] [--bleed F] [--jag N] [--scale N] [--no-scramble]';
+  'usage: node scripts/render.ts in.ppm out.ppm --box x,y,w,h [--box ...] [--seed N] [--intensity F] [--bleed F] [--jag N] [--scale N] [--colour auto|colour|mono] [--no-scramble]';
 
 const args = process.argv.slice(2);
 if (args.length < 2) fail(USAGE);
@@ -21,6 +21,7 @@ let intensity = 0.7;
 let bleed = 1.0;
 let jag = 2;
 let scale = 1; // block size = 16 * scale px (spec §5.9)
+let colour: Settings['colour'] = 'auto'; // spec §5.10
 let scramble = true;
 let seed: number | null = null;
 const boxes: { x: number; y: number; w: number; h: number }[] = [];
@@ -45,6 +46,9 @@ for (let i = 2; i < args.length; i++) {
   else if (arg === '--scale') {
     scale = Number(value());
     if (!Number.isInteger(scale) || scale < 1 || scale > 4) fail('--scale needs an integer 1..4');
+  } else if (arg === '--colour') {
+    colour = value() as Settings['colour'];
+    if (colour !== 'auto' && colour !== 'colour' && colour !== 'mono') fail('--colour needs auto, colour or mono');
   } else if (arg === '--no-scramble') scramble = false;
   else fail(`unknown argument ${arg}\n${USAGE}`);
 }
@@ -52,7 +56,7 @@ if (boxes.length === 0) fail('No regions: pass --box x,y,w,h');
 if (seed === null) seed = Math.floor(Math.random() * 2 ** 31);
 
 const regions: RectRegion[] = boxes.map((b, i) => ({ id: i + 1, kind: 'rect', ...b }));
-const s: Settings = { intensity, bleed, jag, seed, scramble, scale };
+const s: Settings = { intensity, bleed, jag, seed, scramble, scale, colour };
 const { image } = renderAll(readPpm(readFileSync(inPath)), regions, s);
 writeFileSync(outPath, writePpm(image));
 console.log(`censored ${boxes.length} region(s) -> ${outPath} (seed ${seed})`);

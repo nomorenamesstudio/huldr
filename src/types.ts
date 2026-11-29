@@ -8,8 +8,16 @@ export type BrushRegion = { id: number; kind: 'brush'; blocks: Uint8Array; cols:
 // blocks: one byte per 16 px image block, cols = ceil(W/16), rows = ceil(H/16); 1 = hidden
 export type Region = RectRegion | BrushRegion;
 
-export type Settings = { intensity: number; bleed: number; jag: number; seed: number; scramble: boolean; scale: number };
-export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1 }; // seed randomised by UI
+export type Settings = {
+  intensity: number;
+  bleed: number;
+  jag: number;
+  seed: number;
+  scramble: boolean;
+  scale: number;
+  colour: 'auto' | 'colour' | 'mono'; // spec §5.10
+};
+export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto' }; // seed randomised by UI
 
 /** Block-size scale for the UI's "Auto" (spec §5.9); the engine only ever sees an integer. */
 export function autoScale(W: number, H: number): number {

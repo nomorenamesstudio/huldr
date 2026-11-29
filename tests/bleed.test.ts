@@ -41,7 +41,7 @@ describe('slips', () => {
     const ch = 96;
     const sr: Rect = { x0: 32, y0: 24, x1: 128, y1: 72 };
     const k: Rect = { x0: 64, y0: 40, x1: 96, y1: 56 };
-    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 0, scramble: true, scale: 1 };
+    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto' };
     let changed = 0;
     for (let seed = 0; seed < 200; seed++) {
       // column-coded image: R encodes x, G encodes y — any moved pixel is detectable
@@ -82,7 +82,7 @@ describe('slips', () => {
     const k: Rect = { x0: 64, y0: 40, x1: 96, y1: 56 };
     const w = 60;
     const h = 40;
-    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 0, scramble: true, scale: 1 };
+    const s: Settings = { intensity: 0.7, bleed: 1, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto' };
     const seed = 5;
     // replay the fixed draw order to learn which rows the bands rolled
     const count = Math.floor((2 + h / 24) * (0.5 + s.intensity));
@@ -144,7 +144,7 @@ describe('streaks', () => {
     const k: Rect = { x0: 48, y0: 32, x1: 112, y1: 80 };
     const w = 60;
     const h = 40;
-    const s: Settings = { intensity: 0.7, bleed: 2, jag: 2, seed: 0, scramble: true, scale: 1 };
+    const s: Settings = { intensity: 0.7, bleed: 2, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto' };
     const seed = 123;
     // replay the fixed draw order to learn which rows the bands covered
     const replay = new Rng(seed);

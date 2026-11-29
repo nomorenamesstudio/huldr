@@ -27,6 +27,19 @@ export function noisyImg(w: number, h: number, seed: number): Img {
   return img;
 }
 
+/** Greyscale uniform noise: y in [64,192] with R = G = B = y (spec §5.10 tests). */
+export function greyImg(w: number, h: number, seed: number): Img {
+  const img = createImg(w, h);
+  const rng = new Rng(seed);
+  for (let p = 0; p < w * h; p++) {
+    const y = 64 + rng.randrange(129);
+    img.data[p * 4] = y;
+    img.data[p * 4 + 1] = y;
+    img.data[p * 4 + 2] = y;
+  }
+  return img;
+}
+
 /** Entropy scan byte range: after the SOS segment header, up to (excluding) the final EOI. */
 export function scanRange(j: Uint8Array): { start: number; end: number } {
   let i = 2;
