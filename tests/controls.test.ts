@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampSetting, CONTROL_SPECS, type ControlSpec } from '../src/ui/controls.ts';
+import { clampSetting, CONTROL_SPECS, resolveScale, type ControlSpec } from '../src/ui/controls.ts';
 import { DEFAULTS } from '../src/types.ts';
 
 const byKey = (key: ControlSpec['key']): ControlSpec => {
@@ -54,5 +54,21 @@ describe('clampSetting', () => {
   it('kills float dust from the step grid', () => {
     expect(clampSetting(byKey('bleed'), 0.30000000000000004)).toBe(0.3);
     expect(clampSetting(byKey('intensity'), 0.35000000000000003)).toBe(0.35);
+  });
+});
+
+describe('resolveScale', () => {
+  it('fixed modes pass straight through', () => {
+    expect(resolveScale(1, 4032, 3024, 3)).toBe(1);
+    expect(resolveScale(4, 0, 0, 2)).toBe(4);
+  });
+
+  it('Auto uses autoScale of the loaded image', () => {
+    expect(resolveScale('auto', 4032, 3024, 1)).toBe(3);
+    expect(resolveScale('auto', 400, 300, 2)).toBe(1);
+  });
+
+  it('Auto before any image keeps the current value', () => {
+    expect(resolveScale('auto', 0, 0, 2)).toBe(2);
   });
 });

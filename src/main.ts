@@ -44,25 +44,38 @@ app.innerHTML = `
     <div id="viewhost"></div>
     <button type="button" id="empty" aria-label="Open an image file">
       <span class="empty-box">
-        <strong>Drop a photo, paste one, or pick a file</strong>
+        <strong class="empty-desktop">Drop a photo, paste one, or pick a file</strong>
+        <strong class="empty-touch">Choose a photo</strong>
         <span>Nothing leaves your device.</span>
       </span>
     </button>
   </main>
   <aside id="panel">
-    <h1>huldr</h1>
-    <button type="button" id="open-btn">Open image…</button>
-    <div id="toolbar"></div>
-    <section id="autodetect"></section>
-    <div id="controls"></div>
-    <section id="region-panel" hidden aria-label="Selected region"></section>
-    <button type="button" id="compare-btn" disabled>Hold to compare</button>
-    <div id="export-row">
-      <button type="button" id="export-btn" disabled>Export JPEG</button>
-      <span id="export-note" hidden>metadata stripped ✓</span>
+    <button type="button" id="sheet-handle" aria-expanded="false" aria-controls="panel-body" aria-label="Toggle controls">
+      <span class="grip" aria-hidden="true"></span>
+    </button>
+    <div id="sheet-bar">
+      <div id="toolbar"></div>
+      <div id="detect-slot"></div>
+      <div id="export-row">
+        <button type="button" id="export-btn" disabled>Export JPEG</button>
+        <span id="export-note" hidden>metadata stripped ✓</span>
+      </div>
+    </div>
+    <div id="region-chips" hidden>
+      <button type="button" id="chip-delete">Delete</button>
+      <button type="button" id="chip-reroll">Re-roll</button>
+    </div>
+    <div id="panel-body">
+      <h1>huldr</h1>
+      <button type="button" id="open-btn">Open image…</button>
+      <section id="autodetect" aria-label="Auto-detect options"></section>
+      <div id="controls"></div>
+      <section id="region-panel" hidden aria-label="Selected region"></section>
+      <button type="button" id="compare-btn" disabled>Hold to compare</button>
     </div>
   </aside>
-  <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
+  <input type="file" id="file-input" accept="image/*" hidden>
 `;
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
@@ -75,7 +88,7 @@ const exportNote = $('export-note');
 const fileInput = $('file-input') as HTMLInputElement;
 
 const view = new View($('viewhost'));
-mountControls($('controls'), state.settings, onControlsChange, (q) => {
+const controls = mountControls($('controls'), state.settings, onControlsChange, (q) => {
   state.quality = q;
 });
 
@@ -115,7 +128,12 @@ mountRegionPanel(regionPanel, {
   onReroll: () => tools.rerollSelected(),
 });
 
-autoDetect = mountAutoDetect($('autodetect'), { onDetect: () => void runDetect() });
+// mobile floating Delete/Re-roll, reachable with the sheet collapsed (CSS shows them under 720px)
+const regionChips = $('region-chips');
+$('chip-delete').addEventListener('click', () => tools.deleteSelected());
+$('chip-reroll').addEventListener('click', () => tools.rerollSelected());
+
+autoDetect = mountAutoDetect($('detect-slot'), $('autodetect'), { onDetect: () => void runDetect() });
 
 function setTool(t: Tool): void {
   state.tool = t;
@@ -124,7 +142,10 @@ function setTool(t: Tool): void {
 }
 
 function updateRegionPanel(): void {
-  regionPanel.hidden = state.selected === null || !state.regions.some((r) => r.id === state.selected);
+  const has = state.selected !== null && state.regions.some((r) => r.id === state.selected);
+  regionPanel.hidden = !has;
+  regionChips.hidden = !has;
+  document.body.classList.toggle('has-selected', has); // lifts the toast above the chips
 }
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -214,6 +235,7 @@ async function loadFile(file: File): Promise<void> {
   job++; // drop any in-flight render of the previous image
   sourceBitmap = bitmap;
   view.setImage(bitmap, img.width, img.height);
+  controls.setImage(img.width, img.height); // re-resolves Auto block size for this image
   worker.postMessage({ type: 'load', image: img }, [img.data.buffer]);
   emptyBtn.hidden = true;
   compareBtn.disabled = false;
@@ -229,19 +251,21 @@ let sourceBitmap: ImageBitmap | null = null;
 let detectAvailableCached = false;
 
 function refreshDetectAvailable(seq: number): void {
-  autoDetect.setAvailable(false);
-  detectAvailableCached = false;
-  detectAvailable()
-    .then((ok) => {
+  autoDetect.setBusy(true); // disabled while the check runs; the label stays honest
+  detectAvailable().then(
+    (ok) => {
       if (seq !== loadSeq) return; // a newer image superseded this check
       detectAvailableCached = ok;
       autoDetect.setAvailable(ok);
-    })
-    .catch(() => {
+      autoDetect.setBusy(false);
+    },
+    () => {
       if (seq !== loadSeq) return;
       detectAvailableCached = false;
       autoDetect.setAvailable(false);
-    });
+      autoDetect.setBusy(false);
+    },
+  );
 }
 
 async function runDetect(): Promise<void> {
@@ -330,6 +354,62 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') compareUp();
+});
+
+/* ---- mobile bottom sheet: tap the handle to toggle, drag it to swipe ---- */
+
+const panel = $('panel');
+const sheetHandle = $('sheet-handle');
+let sheetOpen = false;
+let sheetDrag = false;
+let swipeY = 0;
+let swiped = false;
+
+function setSheet(open: boolean): void {
+  sheetOpen = open;
+  document.body.classList.toggle('sheet-open', open);
+  sheetHandle.setAttribute('aria-expanded', String(open));
+}
+
+// toasts float above whatever the sheet currently covers (mobile CSS reads this)
+new ResizeObserver(() => {
+  document.body.style.setProperty('--sheet-h', `${panel.getBoundingClientRect().height}px`);
+}).observe(panel);
+
+// the mobile bar's Export button is short; the full text stays as aria-label
+const narrowMQ = matchMedia('(max-width: 719.5px)');
+const syncExportLabel = (): void => {
+  exportBtn.textContent = narrowMQ.matches ? 'Export' : 'Export JPEG';
+  exportBtn.setAttribute('aria-label', 'Export JPEG');
+};
+syncExportLabel();
+narrowMQ.addEventListener('change', syncExportLabel);
+
+sheetHandle.addEventListener('pointerdown', (e) => {
+  sheetDrag = true;
+  swipeY = e.clientY;
+  swiped = false;
+  sheetHandle.setPointerCapture(e.pointerId);
+});
+sheetHandle.addEventListener('pointermove', (e) => {
+  if (!sheetDrag) return; // hover moves (mouse) never toggle
+  const dy = e.clientY - swipeY;
+  if (Math.abs(dy) < 24) return;
+  setSheet(dy < 0);
+  swiped = true;
+  swipeY = e.clientY; // allows reversing within one gesture
+});
+for (const type of ['pointerup', 'pointercancel'] as const) {
+  sheetHandle.addEventListener(type, () => {
+    sheetDrag = false;
+  });
+}
+sheetHandle.addEventListener('click', () => {
+  if (swiped) {
+    swiped = false;
+    return; // the swipe already acted; swallow the trailing click
+  }
+  setSheet(!sheetOpen);
 });
 
 // Export: flush any debounced render first (the worker handles messages in order),

@@ -1,8 +1,13 @@
-import type { Settings } from '../types.ts';
+import { autoScale, type Settings } from '../types.ts';
 import { BRUSH_DEFAULT, BRUSH_MAX, BRUSH_MIN, type Tool } from './tools.ts';
 
+/** Keys of Settings a slider may write: number-valued only ('scramble' is a checkbox, 'colour' a segmented control). */
+export type NumericSettingKey = {
+  [K in keyof Settings]-?: Settings[K] extends number ? K : never;
+}[keyof Settings];
+
 export type ControlSpec = {
-  key: keyof Settings | 'quality';
+  key: NumericSettingKey | 'quality';
   label: string;
   min: number;
   max: number;
@@ -28,18 +33,120 @@ export function clampSetting(spec: ControlSpec, v: number): number {
   return Math.min(spec.max, Math.max(spec.min, rounded));
 }
 
+/** Block-size mode → integer settings.scale; Auto resolves per loaded image (spec §5.9). */
+export function resolveScale(mode: 'auto' | number, W: number, H: number, current: number): number {
+  return mode === 'auto' ? (W > 0 ? autoScale(W, H) : current) : mode;
+}
+
+/** Mutually exclusive button group in the toolbar's visual language (aria-pressed). */
+function segGroup(
+  label: string,
+  options: readonly { value: string; text: string }[],
+  onPick: (value: string) => void,
+): { el: HTMLDivElement; set(value: string): void } {
+  const el = document.createElement('div');
+  el.className = 'seg';
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', label);
+  const buttons = new Map<string, HTMLButtonElement>();
+  for (const o of options) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = o.text;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => onPick(o.value));
+    buttons.set(o.value, b);
+    el.append(b);
+  }
+  return {
+    el,
+    set(value: string): void {
+      for (const [v, b] of buttons) b.setAttribute('aria-pressed', String(v === value));
+    },
+  };
+}
+
+export type ControlsHandle = {
+  /** New image loaded: re-resolve Auto block size in place (no render; a fresh image has no regions). */
+  setImage(W: number, H: number): void;
+};
+
 /**
- * Sliders for CONTROL_SPECS, a Scramble checkbox and the Seed row (number + 🎲).
- * Mutates `s` in place and reports via onChange(final: false while dragging, true on release).
- * Quality is not part of Settings; it reports through onQuality instead.
+ * Sliders for CONTROL_SPECS, the Block size and Colour segmented controls, a
+ * Scramble checkbox and the Seed row (number + 🎲). Mutates `s` in place and
+ * reports via onChange(final: false while dragging a slider, true on release
+ * or any segmented pick). Quality is not part of Settings; it reports through
+ * onQuality instead.
  */
 export function mountControls(
   host: HTMLElement,
   s: Settings,
   onChange: (s: Settings, final: boolean) => void,
   onQuality?: (q: number) => void,
-): void {
+): ControlsHandle {
   host.replaceChildren();
+
+  /* Block size + Colour (spec §5.9/§5.10), both under Intensity/Bleed/Jag. */
+  let imgW = 0;
+  let imgH = 0;
+  let blockMode: 'auto' | 1 | 2 | 3 | 4 = 'auto';
+  const syncBlockVal = (): void => {
+    blockVal.textContent =
+      blockMode === 'auto' ? (imgW ? `Auto (${s.scale}×)` : 'Auto') : `${blockMode}×`;
+  };
+
+  const blockLabel = document.createElement('label');
+  blockLabel.textContent = 'Block size';
+  const blockVal = document.createElement('output');
+  blockVal.className = 'ctl-val';
+  blockVal.textContent = 'Auto';
+  const blockTop = document.createElement('div');
+  blockTop.className = 'ctl-top';
+  blockTop.append(blockLabel, blockVal);
+  const blockSeg = segGroup(
+    'Block size',
+    [
+      { value: 'auto', text: 'Auto' },
+      { value: '1', text: '1×' },
+      { value: '2', text: '2×' },
+      { value: '3', text: '3×' },
+      { value: '4', text: '4×' },
+    ],
+    (v) => {
+      blockMode = v === 'auto' ? 'auto' : (Number(v) as 1 | 2 | 3 | 4);
+      s.scale = resolveScale(blockMode, imgW, imgH, s.scale);
+      blockSeg.set(v);
+      syncBlockVal();
+      onChange(s, true); // a pick is discrete: render immediately
+    },
+  );
+  blockSeg.set('auto');
+  const blockRow = document.createElement('div');
+  blockRow.className = 'ctl';
+  blockRow.append(blockTop, blockSeg.el);
+
+  const colourLabel = document.createElement('label');
+  colourLabel.textContent = 'Colour';
+  const colourTop = document.createElement('div');
+  colourTop.className = 'ctl-top';
+  colourTop.append(colourLabel);
+  const colourSeg = segGroup(
+    'Colour',
+    [
+      { value: 'auto', text: 'Auto' },
+      { value: 'colour', text: 'Colour' },
+      { value: 'mono', text: 'Mono' },
+    ],
+    (v) => {
+      s.colour = v as Settings['colour']; // the values come from the list above
+      colourSeg.set(v);
+      onChange(s, true);
+    },
+  );
+  colourSeg.set(s.colour);
+  const colourRow = document.createElement('div');
+  colourRow.className = 'ctl';
+  colourRow.append(colourTop, colourSeg.el);
 
   for (const spec of CONTROL_SPECS) {
     const input = document.createElement('input');
@@ -49,7 +156,7 @@ export function mountControls(
     input.max = String(spec.max);
     input.step = String(spec.step);
     input.value = String(
-      spec.key === 'quality' ? spec.default : clampSetting(spec, s[spec.key] as number),
+      spec.key === 'quality' ? spec.default : clampSetting(spec, s[spec.key]),
     );
 
     const label = document.createElement('label');
@@ -76,13 +183,14 @@ export function mountControls(
       val.textContent = String(v);
       if (spec.key === 'quality') onQuality?.(v);
       else {
-        // no spec lists 'scramble' (it is a checkbox), so every key left here is number-valued
-        s[spec.key as Exclude<keyof Settings, 'scramble'>] = v;
+        // narrowed to the number-valued settings keys
+        s[spec.key] = v;
         onChange(s, final);
       }
     };
     input.addEventListener('input', () => apply(false));
     input.addEventListener('change', () => apply(true));
+    if (spec.key === 'jag') host.append(blockRow, colourRow); // both segmented controls sit under Jag
   }
 
   const cb = document.createElement('input');
@@ -136,6 +244,15 @@ export function mountControls(
   seedBody.append(num, roll);
   seedRow.append(seedTop, seedBody);
   host.append(seedRow);
+
+  return {
+    setImage(W: number, H: number): void {
+      imgW = W;
+      imgH = H;
+      if (blockMode === 'auto') s.scale = resolveScale('auto', W, H, s.scale);
+      syncBlockVal();
+    },
+  };
 }
 
 /* ---- toolbar: Rect / Brush + brush size + eraser (shown when Brush is active) ---- */
@@ -266,9 +383,13 @@ export type AutoDetectHandle = {
   brows(): boolean;
 };
 
-export function mountAutoDetect(host: HTMLElement, opts: { onDetect(): void }): AutoDetectHandle {
-  host.replaceChildren();
-  host.className = 'autodetect';
+export function mountAutoDetect(
+  btnHost: HTMLElement,
+  optsHost: HTMLElement,
+  opts: { onDetect(): void },
+): AutoDetectHandle {
+  btnHost.replaceChildren();
+  optsHost.replaceChildren();
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -276,6 +397,7 @@ export function mountAutoDetect(host: HTMLElement, opts: { onDetect(): void }): 
   btn.textContent = 'Auto-detect eyes';
   btn.disabled = true;
   btn.addEventListener('click', opts.onDetect);
+  btnHost.append(btn);
 
   const modeLabel = document.createElement('label');
   modeLabel.htmlFor = 'detect-mode';
@@ -299,19 +421,34 @@ export function mountAutoDetect(host: HTMLElement, opts: { onDetect(): void }): 
   browsRow.className = 'ctl ctl-check';
   browsRow.append(brows, browsLabel);
 
-  host.append(btn, modeLabel, mode, browsRow);
+  optsHost.append(modeLabel, mode, browsRow);
 
+  // the collapsed mobile bar shows the short label; aria-label keeps the full state text
+  const narrow = typeof matchMedia === 'function' ? matchMedia('(max-width: 719.5px)') : null;
+
+  // 'unknown' until the first availability check: disabled, but the label
+  // must not claim unavailability before detectAvailable() actually said so
+  let checked = false;
   let available = false;
   let busy = false;
   const sync = (): void => {
-    btn.disabled = !available || busy;
+    btn.disabled = busy || !available;
     btn.setAttribute('aria-busy', String(busy));
-    btn.textContent = available ? 'Auto-detect eyes' : 'Auto-detect unavailable';
+    const full = checked && !available ? 'Auto-detect unavailable' : 'Auto-detect eyes';
+    if (narrow?.matches) {
+      btn.textContent = 'Detect';
+      btn.setAttribute('aria-label', full);
+    } else {
+      btn.textContent = full;
+      btn.removeAttribute('aria-label');
+    }
   };
   sync();
+  narrow?.addEventListener('change', sync);
 
   return {
     setAvailable(ok: boolean): void {
+      checked = true;
       available = ok;
       sync();
     },

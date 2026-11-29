@@ -23,3 +23,5 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: block size setting (1x-4x, 16-64 px blocks, auto by photo size); jag edges no longer flatten at bleed 0.
 - 2026-11-29 Feature: colour mode (auto/colour/mono); auto renders a greyscale glitch on greyscale photos.
 - 2026-11-29 Feature: README, architecture, setup and index docs.
+- 2026-11-29 Feature: block size and colour controls, mobile bottom-sheet layout, floating region actions on phones.
+- 2026-11-29 Fix: auto-detect label before a photo is loaded; no empty black canvas before load.

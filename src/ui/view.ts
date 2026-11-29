@@ -58,10 +58,12 @@ export class View {
     this.tmp = document.createElement('canvas');
     this.tmpCtx = this.tmp.getContext('2d')!;
 
-    // The overlay is screen-resolution: keep it matched to the host size.
+    // The overlay is screen-resolution: keep it matched to the host size, and
+    // refit the image when the space under it changes (bottom sheet, resizes).
     new ResizeObserver(() => {
       this.cvOverlay.width = host.clientWidth;
       this.cvOverlay.height = host.clientHeight;
+      if (this.bitmap) this.fit();
       this.onViewChange();
     }).observe(host);
 
@@ -74,6 +76,8 @@ export class View {
 
   setImage(bitmap: ImageBitmap, W: number, H: number): void {
     this.bitmap = bitmap;
+    // before this the canvases are the 300x150 default and opaque black; CSS hides them
+    this.host.classList.add('has-image');
     this.W = W;
     this.H = H;
     this.sc = Math.min(1, Math.sqrt(MAX_DISPLAY_PIXELS / (W * H)));

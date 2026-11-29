@@ -10,8 +10,9 @@ export const BRUSH_MIN = 8;
 export const BRUSH_MAX = 400;
 export const BRUSH_DEFAULT = 48;
 
-const HANDLE_CSS = 8; // handle hit radius, in CSS px
-const HANDLE_DRAW = 8; // drawn handle size, in CSS px
+// Handle hit radius and drawn size in CSS px; coarse pointers (phones) get fat 16 px handles.
+const coarsePointer = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
+const handlePx = (): number => (coarsePointer?.matches ? 16 : 8);
 const FILL_ALPHA = 0.3; // translucent accent for hidden blocks
 
 /** Round a box outward to integer pixels: floor x/y, ceil the far edges. */
@@ -168,9 +169,10 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   function drawHandles(ctx: CanvasRenderingContext2D, b: Box): void {
     ctx.save();
     ctx.fillStyle = accent;
+    const d = handlePx();
     for (const p of handlePoints(b)) {
       const s = view.toScreen(p.x, p.y);
-      ctx.fillRect(Math.round(s.x) - HANDLE_DRAW / 2, Math.round(s.y) - HANDLE_DRAW / 2, HANDLE_DRAW, HANDLE_DRAW);
+      ctx.fillRect(Math.round(s.x) - d / 2, Math.round(s.y) - d / 2, d, d);
     }
     ctx.restore();
   }
@@ -227,7 +229,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   }
 
   function rectDown(p: Pt, pointerId: number): void {
-    const handleR = HANDLE_CSS / view.screenScale();
+    const handleR = handlePx() / view.screenScale();
     const list = regions();
     const sel = findRegion(hooks.selected());
 
