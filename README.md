@@ -110,3 +110,11 @@ Tests run with `npm test`. Setup details are in [docs/SETUP.md](docs/SETUP.md), 
 ## License
 
 MIT, see [LICENSE](LICENSE). The bundled MediaPipe model and WASM files are Apache-2.0, the Geist fonts are SIL OFL 1.1, and the example photos come from Unsplash under the Unsplash License (not MIT). The photographers and details are in [LICENSES.md](LICENSES.md).
+
+## Support
+
+Free, MIT, no telemetry, no accounts. If huldr saves you from one more black bar, you can [buy me a coffee](https://www.buymeacoffee.com/nomorenames).
+
+[![GitHub stars](https://img.shields.io/github/stars/nomorenamesstudio/huldr?style=for-the-badge&color=ff3d8b)](https://github.com/nomorenamesstudio/huldr/stargazers)
+
+Made with ♥ by [No More Names Studio](https://nomorenames.studio)
