@@ -1,7 +1,12 @@
 import type { Rect } from '../img.ts';
 import type { Crop } from '../protocol.ts';
 
-export const MAX_DISPLAY_PIXELS = 16_000_000;
+/**
+ * Display canvas size cap. Phones get 6 MP: two canvases of a 12 MP photo are ~100 MB,
+ * and iOS caps canvas memory per page (the export always comes from the full-size image).
+ */
+export const MAX_DISPLAY_PIXELS =
+  typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 6_000_000 : 16_000_000;
 
 /**
  * The image viewport: a display canvas (image scaled down to MAX_DISPLAY_PIXELS),

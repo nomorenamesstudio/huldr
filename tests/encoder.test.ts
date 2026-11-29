@@ -105,3 +105,40 @@ describe('encodeJpeg', () => {
     expect([j[p + 14], j[p + 15], j[p + 16]]).toEqual([3, 0x11, 1]);
   });
 });
+
+import { createHash } from 'node:crypto';
+import { noisyImg as noisyGolden, smoothImg as smoothGolden } from './helpers.ts';
+
+describe('streaming encoder (regression: iOS reloaded the page on Save)', () => {
+  // hashes of the original whole-image encoder: the strip encoder must be byte-identical
+  const GOLDEN: [string, () => ReturnType<typeof smoothGolden>, number, number, string][] = [
+    ['smooth100x70', () => smoothGolden(100, 70), 90, 1, 'ca62894140af79c9ca66f44a0faa04db73f5c865af2df742ec1ea19823a3129d'],
+    ['smooth100x70', () => smoothGolden(100, 70), 92, 0, '3fcc1a8ed74ef9e6d5cd6c5dfa2e5c4ff361bb920e70cab3994faf70cfac2e15'],
+    ['noisy333x251', () => noisyGolden(333, 251, 7), 90, 1, 'aa55c5c73794f23bfe12bfc1effa828ac067cb7b7278103a7b79a00d71b4d437'],
+    ['noisy333x251', () => noisyGolden(333, 251, 7), 80, 0, '45b391b89cdc54922c23a09b5c34f3405c2a3e006758808ce5fa995e6f7d6e94'],
+    ['smooth1x1', () => smoothGolden(1, 1), 98, 0, '8873fc03d8e945063e5604a324884d31e9f39d3944b2406271368787c3bb5f34'],
+    ['noisy17x33', () => noisyGolden(17, 33, 3), 70, 1, 'f26807ecd09944029bff4343427d52110c941cb2dc0d0d7c1a65fd2828c8f0c3'],
+  ];
+  for (const [name, make, q, ri, hash] of GOLDEN) {
+    it(`${name} q${q} rst${ri} is byte-identical to the reference`, () => {
+      expect(createHash('sha256').update(encodeJpeg(make(), { quality: q, restartInterval: ri })).digest('hex')).toBe(hash);
+    });
+  }
+
+  it('never allocates a full-image float plane', () => {
+    const Real = globalThis.Float64Array;
+    let biggest = 0;
+    globalThis.Float64Array = new Proxy(Real, {
+      construct(target, args) {
+        if (typeof args[0] === 'number') biggest = Math.max(biggest, args[0]);
+        return Reflect.construct(target, args);
+      },
+    });
+    try {
+      encodeJpeg(smoothGolden(1000, 800), { quality: 90 });
+    } finally {
+      globalThis.Float64Array = Real;
+    }
+    expect(biggest).toBeLessThan(1000 * 16 * 2); // one 16-row strip, not 1000×800
+  });
+});

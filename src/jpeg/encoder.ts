@@ -237,44 +237,49 @@ export function encodeJpeg(img: Img, opts: { quality: number; restartInterval?: 
     qC[k] = quantEntry(QUANT_CHROMA[ZIGZAG[k]], scale);
   }
 
-  // Pad to a multiple of 16 by replicating edge pixels; RGB -> YCbCr (JFIF).
+  // Work in strips of one MCU row (16 px): a whole-image float plane is ~340 MB on a
+  // 12 MP photo, enough for iOS to kill the page. Same maths per pixel, so the
+  // output is byte-identical to encoding the whole image at once.
   const cw = Math.ceil(img.width / 16) * 16;
   const ch = Math.ceil(img.height / 16) * 16;
-  const yPlane = new Float64Array(cw * ch);
-  const cbPix = new Float64Array(cw * ch);
-  const crPix = new Float64Array(cw * ch);
+  const cw2 = cw >> 1;
   const srcW = img.width;
   const srcH = img.height;
   const data = img.data;
-  for (let py = 0; py < ch; py++) {
-    const sy = py < srcH ? py : srcH - 1;
-    const srcRow = sy * srcW;
-    const row = py * cw;
-    for (let px = 0; px < cw; px++) {
-      const sx = px < srcW ? px : srcW - 1;
-      const o = (srcRow + sx) * 4;
-      const r = data[o];
-      const g = data[o + 1];
-      const b = data[o + 2];
-      yPlane[row + px] = 0.299 * r + 0.587 * g + 0.114 * b;
-      cbPix[row + px] = -0.168736 * r - 0.331264 * g + 0.5 * b + 128;
-      crPix[row + px] = 0.5 * r - 0.418688 * g - 0.081312 * b + 128;
+  const yStrip = new Float64Array(cw * 16);
+  const cbPix = new Float64Array(cw * 16);
+  const crPix = new Float64Array(cw * 16);
+  const cbStrip = new Float64Array(cw2 * 8);
+  const crStrip = new Float64Array(cw2 * 8);
+
+  /** Fill the strips for MCU row `my`: edge pixels replicated, RGB -> YCbCr (JFIF), 4:2:0 by 2x2 average. */
+  function fillStrip(my: number): void {
+    for (let ly = 0; ly < 16; ly++) {
+      const py = my * 16 + ly;
+      const sy = py < srcH ? py : srcH - 1;
+      const srcRow = sy * srcW;
+      const row = ly * cw;
+      for (let px = 0; px < cw; px++) {
+        const sx = px < srcW ? px : srcW - 1;
+        const o = (srcRow + sx) * 4;
+        const r = data[o];
+        const g = data[o + 1];
+        const b = data[o + 2];
+        yStrip[row + px] = 0.299 * r + 0.587 * g + 0.114 * b;
+        cbPix[row + px] = -0.168736 * r - 0.331264 * g + 0.5 * b + 128;
+        crPix[row + px] = 0.5 * r - 0.418688 * g - 0.081312 * b + 128;
+      }
     }
-  }
-  // 4:2:0 chroma by 2x2 average
-  const cw2 = cw >> 1;
-  const ch2 = ch >> 1;
-  const cbPlane = new Float64Array(cw2 * ch2);
-  const crPlane = new Float64Array(cw2 * ch2);
-  for (let cy = 0; cy < ch2; cy++) {
-    const base = cy * 2 * cw;
-    for (let cx = 0; cx < cw2; cx++) {
-      const i0 = base + cx * 2;
-      const i1 = i0 + 1;
-      const i2 = i0 + cw;
-      const i3 = i2 + 1;
-      cbPlane[cy * cw2 + cx] = (cbPix[i0] + cbPix[i1] + cbPix[i2] + cbPix[i3]) * 0.25;
-      crPlane[cy * cw2 + cx] = (crPix[i0] + crPix[i1] + crPix[i2] + crPix[i3]) * 0.25;
+    for (let cy = 0; cy < 8; cy++) {
+      const base = cy * 2 * cw;
+      for (let cx = 0; cx < cw2; cx++) {
+        const i0 = base + cx * 2;
+        const i1 = i0 + 1;
+        const i2 = i0 + cw;
+        const i3 = i2 + 1;
+        cbStrip[cy * cw2 + cx] = (cbPix[i0] + cbPix[i1] + cbPix[i2] + cbPix[i3]) * 0.25;
+        crStrip[cy * cw2 + cx] = (crPix[i0] + crPix[i1] + crPix[i2] + crPix[i3]) * 0.25;
+      }
     }
   }
 
@@ -356,15 +361,15 @@ export function encodeJpeg(img: Img, opts: { quality: number; restartInterval?: 
   let done = 0;
   let rst = 0;
   for (let my = 0; my < mcusY; my++) {
-    const oy = my << 4;
+    fillStrip(my);
     for (let mx = 0; mx < mcusX; mx++) {
       const ox = mx << 4;
-      lastY = encodeBlock(w, dcY, acY, yPlane, cw, ox, oy, qL, lastY);
-      lastY = encodeBlock(w, dcY, acY, yPlane, cw, ox + 8, oy, qL, lastY);
-      lastY = encodeBlock(w, dcY, acY, yPlane, cw, ox, oy + 8, qL, lastY);
-      lastY = encodeBlock(w, dcY, acY, yPlane, cw, ox + 8, oy + 8, qL, lastY);
-      lastCb = encodeBlock(w, dcC, acC, cbPlane, cw2, ox >> 1, oy >> 1, qC, lastCb);
-      lastCr = encodeBlock(w, dcC, acC, crPlane, cw2, ox >> 1, oy >> 1, qC, lastCr);
+      lastY = encodeBlock(w, dcY, acY, yStrip, cw, ox, 0, qL, lastY);
+      lastY = encodeBlock(w, dcY, acY, yStrip, cw, ox + 8, 0, qL, lastY);
+      lastY = encodeBlock(w, dcY, acY, yStrip, cw, ox, 8, qL, lastY);
+      lastY = encodeBlock(w, dcY, acY, yStrip, cw, ox + 8, 8, qL, lastY);
+      lastCb = encodeBlock(w, dcC, acC, cbStrip, cw2, ox >> 1, 0, qC, lastCb);
+      lastCr = encodeBlock(w, dcC, acC, crStrip, cw2, ox >> 1, 0, qC, lastCr);
       done++;
       if (interval > 0 && done % interval === 0 && done < totalMcus) {
         w.padOnes();
