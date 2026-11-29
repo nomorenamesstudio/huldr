@@ -3,3 +3,4 @@ dist/
 .venv/
 public/wasm/
 *.ppm
+.superpowers/

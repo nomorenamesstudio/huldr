@@ -9,7 +9,7 @@ export type WorkerState = { source: Img | null; out: Img | null; lastOkJob: numb
  * Pure worker logic: mutate `st`, return the message to post (null = none).
  * worker.ts only wires this to self.onmessage.
  */
-export function handleMessage(st: WorkerState, msg: ToWorker): FromWorker | null {
+export function handleMessage(st: WorkerState, msg: Exclude<ToWorker, { type: 'loadFile' }>): FromWorker | null {
   if (msg.type === 'load') {
     st.source = msg.image;
     st.out = null; // a new image invalidates any previous render

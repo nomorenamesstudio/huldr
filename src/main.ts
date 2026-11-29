@@ -181,7 +181,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     dirty = m.crops.map((c) => c.rect);
   } else if (m.type === 'exported') {
     download(m.jpeg);
-  } else {
+  } else if (m.type === 'error') {
     showToast(m.message);
   }
 };
