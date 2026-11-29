@@ -10,3 +10,45 @@ Bundled third-party files keep their own licenses:
 - **Face Landmarker model** (`public/models/face_landmarker.task`, MediaPipe `face_landmarker` float16/1): Apache-2.0.
   Source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
   Model docs: https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+
+## Example photos (public/examples/)
+
+Example photos for README screenshots and manual testing. Only CC0 1.0 or public-domain
+sources were used; licence verified on each file's own source page (Wikimedia Commons
+licence box). No personality-rights warnings on any file. No photo of the project owner
+is used. Each image was downloaded as the original, had EXIF orientation applied,
+converted to RGB, resized so the long side is ≤ 2400 px (never upscaled; sources were
+≥ 1200 px on the long side), saved as JPEG quality 90 with no EXIF/ICC/XMP, and each
+output verified to have empty `Image.open(p).getexif()`. Download date: 2026-11-29.
+
+- **portrait-colour.jpg**
+  - Title: Gene Autry, NPG 94 39
+  - Author: Harry Warnecke / Robert F. Cranston (photographers); credit National Portrait Gallery, Smithsonian Institution (NPG.73.46)
+  - Licence: CC0 1.0 Universal (Creative Commons Zero, Public Domain Dedication); also public domain in the United States (published 1931–1963; confirmed by National Portrait Gallery/Smithsonian review)
+  - Source page: https://commons.wikimedia.org/wiki/File%3AGene_Autry%2C_NPG_94_39.jpg
+  - Download date: 2026-11-29
+
+- **portrait-mono.jpg**
+  - Title: Portrait photograph of Jack London
+  - Author: Arnold Genthe (1869–1942); scan from the United States Library of Congress, Prints and Photographs Division (digital ID agc.7a05476)
+  - Licence: CC0 1.0 Universal (Creative Commons Zero, Public Domain Dedication); also public domain (US author deceased 1942; Library of Congress scan; Commons notes the LOC tag itself does not set copyright status, but the Commons licence box is CC0)
+  - Source page: https://commons.wikimedia.org/wiki/File%3APortrait_photograph_of_Jack_London.jpg
+  - Download date: 2026-11-29
+
+- **group.jpg**
+  - Title: Portrait photograph of three women 1912
+  - Author: Frank R. Snyder (Flickr: Miami University Libraries – Digital Collections)
+  - Licence: Public domain (copyright expired; published before January 1, 1931 in the United States; source copyright injected into the public domain; out of copyright in source country)
+  - Source page: https://commons.wikimedia.org/wiki/File%3APortrait_photograph_of_three_women_1912_%283190651147%29.jpg
+  - Download date: 2026-11-29
+
+- **profile-left.jpg**
+  - Title: Alexander Francis Chamberlain, portrait photograph, profile, facing left
+  - Author: Unknown photographer (subject Alexander Francis Chamberlain; credit reference Gilbertson, Albert N. (1914), "In Memoriam: Alexander Francis Chamberlain", American Anthropologist 16(2):337–348)
+  - Licence: Public domain (published before January 1, 1931 in the United States; out of copyright in source country; no personality rights retained indicated)
+  - Source page: https://commons.wikimedia.org/wiki/File%3AAlexander_Francis_Chamberlain%2C_portrait_photograph%2C_profile%2C_facing_left.jpg
+  - Download date: 2026-11-29
+
+## Fonts (src/assets/fonts/)
+
+- **Geist Sans (variable)** and **Geist Pixel Square**, by Vercel in collaboration with basement.studio. SIL Open Font License 1.1 (full text in `src/assets/fonts/OFL.txt`). Copied from the `geist` 1.9.2 npm package.
