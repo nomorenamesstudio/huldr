@@ -1,5 +1,7 @@
 import { createImg, type Img } from '../src/img.ts';
 import { Rng } from '../src/rng.ts';
+import { inHide } from '../src/glitch/geometry.ts';
+import type { Core } from '../src/types.ts';
 
 /** Smooth test image: gradients + low-freq sines, fully deterministic. */
 export function smoothImg(w: number, h: number): Img {
@@ -47,4 +49,35 @@ export function psnr(a: Img, b: Img): number {
   }
   mse /= a.width * a.height * 3;
   return mse === 0 ? Infinity : 10 * Math.log10((255 * 255) / mse);
+}
+
+/** Perturb one +d/−d pair of R values on the first two hidden pixels of each
+ * erase cell, preserving every cell mean (spec §6 detail-independence probe).
+ * The caller keeps values clear of clamping (noisyImg does). */
+export function perturbCells(img: Img, c: Core, size: number, d = 20): void {
+  const { core } = c;
+  const nx = Math.ceil((core.x1 - core.x0) / size);
+  const ny = Math.ceil((core.y1 - core.y0) / size);
+  for (let cy = 0; cy < ny; cy++) {
+    cellLoop: for (let cx = 0; cx < nx; cx++) {
+      let first = -1;
+      const ys = core.y0 + cy * size;
+      const ye = Math.min(ys + size, core.y1);
+      const xs = core.x0 + cx * size;
+      const xe = Math.min(xs + size, core.x1);
+      for (let y = ys; y < ye; y++) {
+        for (let x = xs; x < xe; x++) {
+          if (!inHide(c, x, y)) continue;
+          const p = (y * img.width + x) * 4;
+          if (first < 0) {
+            first = p;
+            continue;
+          }
+          img.data[first] += d;
+          img.data[p] -= d;
+          continue cellLoop;
+        }
+      }
+    }
+  }
 }
