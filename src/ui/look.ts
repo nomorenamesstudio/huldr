@@ -1,5 +1,6 @@
 import { autoScale, type Settings } from '../types.ts';
 import { ICON } from './icons.ts';
+import { dragToClose } from './sheetdrag.ts';
 
 /** Keys of Settings a slider may write: number-valued only. */
 export type NumericSettingKey = {
@@ -65,9 +66,11 @@ export function mountLook(
   el.className = 'sheet look';
   el.setAttribute('aria-labelledby', 'look-title');
   el.innerHTML = `
-    <div class="grab" aria-hidden="true"></div>
-    <div class="sheet-head"><h2 id="look-title">Look</h2><button type="button" class="icon-btn close" aria-label="Close Look">${ICON.close}</button></div>
-    <p class="sub">Changes how the glitch looks. The hidden area stays erased whatever you pick.</p>
+    <div class="drag-zone">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 id="look-title">Look</h2><button type="button" class="icon-btn close" aria-label="Close Look">${ICON.close}</button></div>
+      <p class="sub">Changes how the glitch looks. The hidden area stays erased whatever you pick.</p>
+    </div>
     <div class="rows"></div>`;
   host.append(scrim, el);
   const rows = el.querySelector('.rows')!;
@@ -171,17 +174,9 @@ export function mountLook(
   };
   el.querySelector('.close')!.addEventListener('click', () => setOpen(false));
   scrim.addEventListener('click', () => setOpen(false));
-  // phone sheet: drag the grab handle down to close
-  const grab = el.querySelector<HTMLElement>('.grab')!;
-  let startY: number | null = null;
-  grab.addEventListener('pointerdown', (e) => {
-    startY = e.clientY;
-    grab.setPointerCapture(e.pointerId);
-  });
-  grab.addEventListener('pointerup', (e) => {
-    if (startY !== null && e.clientY - startY > 40) setOpen(false);
-    startY = null;
-  });
+  // phone sheet: drag the header down to close
+  const phone = (): boolean => matchMedia('(max-width: 899.5px)').matches;
+  dragToClose(el, el.querySelector<HTMLElement>('.drag-zone')!, () => setOpen(false), phone);
   window.addEventListener('keydown', (e) => {
     if (isOpen && e.key === 'Escape' && matchMedia('(max-width: 899.5px)').matches) setOpen(false);
   });

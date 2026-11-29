@@ -32,3 +32,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Fix: a slower earlier photo load can no longer replace the newest photo in the worker; Find eyes re-runs with options changed mid-detection and ignores results for a replaced photo; the Save sheet closes on a new photo and re-prepares after edits.
 - 2026-11-29 Fix (privacy): painted areas that reached further left than their top row or further right than their bottom row were left uncovered; the brush core is now a true bounding box, pinned by a 200-shape fuzz test.
 - 2026-11-29 Feature: New photo button in the editor.
+- 2026-11-29 Feature: drag the Look sheet down by its header to close it; the phone Look sheet is see-through so the preview stays visible.

@@ -119,3 +119,15 @@ describe('latestWins', () => {
     expect(seen).toEqual([1]);
   });
 });
+
+import { shouldClose } from '../src/ui/sheetdrag.ts';
+
+describe('sheet drag to close', () => {
+  it('closes on a long drag or a quick flick, not on a small nudge', () => {
+    expect(shouldClose(100, 600)).toBe(true);
+    expect(shouldClose(40, 50)).toBe(true);
+    expect(shouldClose(40, 400)).toBe(false);
+    expect(shouldClose(10, 10)).toBe(false);
+    expect(shouldClose(-120, 100)).toBe(false);
+  });
+});
