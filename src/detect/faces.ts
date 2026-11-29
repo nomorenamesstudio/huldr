@@ -76,10 +76,35 @@ export function mergeBoxes(boxes: R[], threshold = 0.3): R[] {
   return out;
 }
 
+/** Overlap of b with a, as a share of the smaller box (1 = one contains the other). */
+const overlapMin = (a: R, b: R): number => {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  return (ix * iy) / Math.max(1, Math.min(a.w * a.h, b.w * b.h));
+};
+
 /**
- * Find eye boxes. The detector looks at a 128 px version of whatever it's given,
- * so small faces in group shots vanish in a whole-image pass; overlapping tiles
- * catch them, and duplicates merge.
+ * Whether a face found in a tile counts: it must sit fully inside the tile (a face
+ * cut by the tile edge gets guessed landmarks in the wrong place), and it must not
+ * be a face we already have (or part of one).
+ */
+export function acceptTileFace(face: R, tile: R, known: R[]): boolean {
+  const m = 0.02 * Math.max(tile.w, tile.h);
+  const inside = face.x >= tile.x + m && face.y >= tile.y + m && face.x + face.w <= tile.x + tile.w - m && face.y + face.h <= tile.y + tile.h - m;
+  return inside && known.every((k) => overlapMin(k, face) < 0.3);
+}
+
+type P = { x: number; y: number };
+const faceBox = (f: P[], W: number, H: number): R => {
+  const xs = f.map((p) => p.x * W), ys = f.map((p) => p.y * H);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+};
+
+/**
+ * Find eye boxes. The detector looks at a 128 px version of whatever it's given, so
+ * small faces in group shots vanish in a whole-image pass; overlapping tiles catch
+ * them. Tiles only add whole faces that aren't known yet (see acceptTileFace).
  */
 export async function detectEyes(bitmap: ImageBitmap, mode: 'band' | 'perEye', brows: boolean): Promise<Box[]> {
   const { FaceLandmarker } = await import('@mediapipe/tasks-vision');
@@ -91,20 +116,26 @@ export async function detectEyes(bitmap: ImageBitmap, mode: 'band' | 'perEye', b
     rightBrow: uniqueIndices(FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW),
   };
   const W = bitmap.width, H = bitmap.height;
-  const all: Box[] = eyeBoxes(lm.detect(bitmap).faceLandmarks, groups, W, H, mode, brows);
+  const faces: P[][] = lm.detect(bitmap).faceLandmarks.map((f) => f.map((p) => ({ x: p.x, y: p.y })));
+  const known = faces.map((f) => faceBox(f, W, H));
   const tile = Math.max(256, Math.round(0.45 * Math.max(W, H)));
   for (const t of tileRects(W, H, tile, Math.round(tile * 0.6))) {
     if (t.w === W && t.h === H) continue;
     const sub = await createImageBitmap(bitmap, t.x, t.y, t.w, t.h);
     try {
-      // tile-normalised landmarks -> whole-image normalised
-      const faces = lm.detect(sub).faceLandmarks.map((f) => f.map((p) => ({ x: (p.x * t.w + t.x) / W, y: (p.y * t.h + t.y) / H })));
-      all.push(...eyeBoxes(faces, groups, W, H, mode, brows));
+      for (const f of lm.detect(sub).faceLandmarks) {
+        // tile-normalised landmarks -> whole-image normalised
+        const g = f.map((p) => ({ x: (p.x * t.w + t.x) / W, y: (p.y * t.h + t.y) / H }));
+        const b = faceBox(g, W, H);
+        if (!acceptTileFace(b, t, known)) continue;
+        faces.push(g);
+        known.push(b);
+      }
     } finally {
       sub.close();
     }
   }
-  return mergeBoxes(all);
+  return mergeBoxes(eyeBoxes(faces, groups, W, H, mode, brows));
 }
 
 // scale boxes from a downscaled bitmap back up to W×H; floor start, ceil end, clamp

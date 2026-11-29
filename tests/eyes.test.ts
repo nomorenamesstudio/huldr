@@ -92,3 +92,23 @@ describe('tiled detection helpers', () => {
     expect(mergeBoxes([a, c])).toHaveLength(2);
   });
 });
+
+import { acceptTileFace } from '../src/detect/faces.ts';
+
+describe('tile faces (regression: partial faces in tiles made extra boxes)', () => {
+  const tile = { x: 432, y: 432, w: 720, h: 720 };
+  it('rejects a face that spills out of its tile (a guessed, partial face)', () => {
+    expect(acceptTileFace({ x: 378, y: 399, w: 737, h: 770 }, tile, [])).toBe(false);
+  });
+  it('accepts a face fully inside the tile when nothing was found there yet', () => {
+    expect(acceptTileFace({ x: 500, y: 500, w: 140, h: 160 }, tile, [])).toBe(true);
+  });
+  it('rejects a face that is already known (same face from another pass)', () => {
+    const known = [{ x: 498, y: 505, w: 141, h: 158 }];
+    expect(acceptTileFace({ x: 500, y: 500, w: 140, h: 160 }, tile, known)).toBe(false);
+  });
+  it('rejects a tile face inside a big known face (a close-up face seen in part)', () => {
+    const known = [{ x: 300, y: 300, w: 900, h: 1000 }];
+    expect(acceptTileFace({ x: 600, y: 600, w: 200, h: 200 }, tile, known)).toBe(false);
+  });
+});
