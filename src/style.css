@@ -248,7 +248,7 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   transition: transform 0.25s var(--ease), visibility 0s 0.25s;
 }
 .sheet.open { transform: none; visibility: visible; transition: transform 0.25s var(--ease); }
-.grab { width: 40px; height: 17px; border-radius: 3px; background: var(--rule); margin: 0 auto 12px; cursor: grab; touch-action: none; padding: 6px 0; background-clip: content-box; }
+.grab { width: 40px; height: 17px; border-radius: 3px; background: rgba(238, 236, 230, 0.38); margin: 0 auto 12px; cursor: grab; touch-action: none; padding: 6px 0; background-clip: content-box; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .sheet h2 { font-size: 18px; font-weight: 600; }
 .sheet .sub { color: var(--ash); font-size: 14px; margin-bottom: 8px; }
@@ -264,8 +264,10 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 
 /* Look sits under the Save dialog's scrim; on phones it's see-through so the live preview shows */
 .look-scrim { z-index: 8; background: rgba(0, 0, 0, 0.08); }
-.sheet.look { z-index: 9; max-height: 56%; background: rgba(42, 43, 47, 0.8); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
-.drag-zone { touch-action: none; cursor: grab; }
+.sheet.look { z-index: 9; max-height: 56%; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; background: rgba(42, 43, 47, 0.8); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
+.drag-zone { touch-action: none; cursor: grab; flex: none; }
+/* only the settings scroll; the header with the handle stays put */
+.sheet.look .rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-right: -14px; padding-right: 14px; /* scrollbar lives in the sheet's side padding */ padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 
 /* tips */
 .tip {
@@ -322,6 +324,9 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   .sheet.look.open { transform: none; opacity: 1; transition: transform 0.2s var(--ease), opacity 0.2s; }
   .sheet.look .grab { display: none; }
   .sheet.look .drag-zone { cursor: auto; touch-action: auto; }
+  .sheet.look { padding-bottom: 16px; }
+  .sheet.look .rows { padding-bottom: 0; }
+  .sheet.save .drag-zone { cursor: auto; touch-action: auto; }
   .sheet.look .row { padding: 8px 0; }
 
   .sheet.save {
@@ -337,7 +342,7 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 @media (max-width: 899.5px) {
   .sheet .icon-btn.close { display: none; }
   /* the see-through Look sheet would show the dock's labels through it */
-  .editor.look-open .dock { visibility: hidden; }
+  .editor.look-open .dock, .editor.look-open .tip { visibility: hidden; }
   .top .btn { height: 40px; padding: 0 12px; }
 }
 /* phones: New photo and Original shrink to icons so Save keeps its label */

@@ -1,4 +1,5 @@
 import { ICON } from './icons.ts';
+import { dragToClose } from './sheetdrag.ts';
 
 export type SaveMethod = 'share' | 'picker' | 'download';
 export const QUALITY = { smaller: 80, high: 92, best: 98 } as const;
@@ -99,8 +100,8 @@ export function mountSave(
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-labelledby', 'save-title');
   el.innerHTML = `
-    <div class="grab" aria-hidden="true"></div>
-    <div class="sheet-head"><h2 id="save-title">Save photo</h2><button type="button" class="icon-btn close" aria-label="Close">${ICON.close}</button></div>
+    <div class="drag-zone"><div class="grab" aria-hidden="true"></div>
+    <div class="sheet-head"><h2 id="save-title">Save photo</h2><button type="button" class="icon-btn close" aria-label="Close">${ICON.close}</button></div></div>
     <div class="save-prev"><img alt=""><div class="meta"><b></b><span class="dims"></span><span>Location and camera details removed</span></div></div>
     <div class="row"><div class="lab">Quality</div>
       <div class="seg" role="group" aria-label="Quality">
@@ -183,6 +184,7 @@ export function mountSave(
     );
   });
   el.querySelector('.close')!.addEventListener('click', () => setOpen(false));
+  dragToClose(el, el.querySelector<HTMLElement>('.drag-zone')!, () => setOpen(false), () => matchMedia('(max-width: 899.5px)').matches);
   scrim.addEventListener('click', () => setOpen(false));
   window.addEventListener('keydown', (e) => {
     if (open && e.key === 'Escape') setOpen(false);

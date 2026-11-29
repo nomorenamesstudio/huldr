@@ -1,6 +1,6 @@
 import { autoScale, DEFAULTS, type Settings } from '../types.ts';
 import { ICON } from './icons.ts';
-import { dragToClose } from './sheetdrag.ts';
+import { dragBodyToClose, dragToClose } from './sheetdrag.ts';
 
 /** Keys of Settings a slider may write: number-valued only. */
 export type NumericSettingKey = {
@@ -176,6 +176,7 @@ export function mountLook(
   // phone sheet: drag the header down to close
   const phone = (): boolean => matchMedia('(max-width: 899.5px)').matches;
   dragToClose(el, el.querySelector<HTMLElement>('.drag-zone')!, () => setOpen(false), phone);
+  dragBodyToClose(el, rows as HTMLElement, () => setOpen(false), phone);
   window.addEventListener('keydown', (e) => {
     if (isOpen && e.key === 'Escape' && matchMedia('(max-width: 899.5px)').matches) setOpen(false);
   });
