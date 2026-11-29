@@ -19,9 +19,16 @@ export type Settings = {
 };
 export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto' }; // seed randomised by UI
 
-/** Block-size scale for the UI's "Auto" (spec §5.9); the engine only ever sees an integer. */
-export function autoScale(W: number, H: number): number {
-  return Math.max(1, Math.min(4, Math.round(Math.max(W, H) / 1500)));
+/** Largest block-size scale the engine accepts: B = 16 × 12 = 192 px. */
+export const MAX_SCALE = 12;
+
+export type BlockSize = 's' | 'm' | 'l' | 'xl';
+/** Block edge as a share of the photo's long side, so S..XL look the same on any photo. */
+const BLOCK_SHARE: Record<BlockSize, number> = { s: 0.01, m: 0.016, l: 0.025, xl: 0.04 };
+
+/** Block size → integer engine scale for this photo (spec §5.9, owner request 2026-11-29). */
+export function blockScale(W: number, H: number, size: BlockSize): number {
+  return Math.max(1, Math.min(MAX_SCALE, Math.round((Math.max(W, H) * BLOCK_SHARE[size]) / MCU)));
 }
 
 // hide: per-block mask over the core at the core's block size b (cols = ceil(coreW/b)), null for rect

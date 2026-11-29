@@ -1,4 +1,4 @@
-import { autoScale, DEFAULTS, type Settings } from '../types.ts';
+import { blockScale, DEFAULTS, type BlockSize, type Settings } from '../types.ts';
 import { ICON } from './icons.ts';
 import { dragBodyToClose, dragToClose } from './sheetdrag.ts';
 
@@ -25,21 +25,12 @@ export function clampSetting(spec: Pick<SliderSpec, 'min' | 'max' | 'step' | 'de
   return Math.min(spec.max, Math.max(spec.min, rounded));
 }
 
-/** Block-size mode → integer settings.scale; Auto resolves per loaded image (spec §5.9). */
-export function resolveScale(mode: 'auto' | number, W: number, H: number, current: number): number {
-  return mode === 'auto' ? (W > 0 ? autoScale(W, H) : current) : mode;
-}
-
 export function spillLabel(bleed: number): string {
   if (bleed <= 0) return 'Off';
   if (bleed <= 0.5) return 'Low';
   if (bleed <= 1) return 'Medium';
   if (bleed <= 1.5) return 'High';
   return 'Max';
-}
-
-export function blockLabel(scale: number): string {
-  return ['S', 'M', 'L', 'XL'][Math.max(1, Math.min(4, scale)) - 1];
 }
 
 function valueText(key: NumericSettingKey, v: number): string {
@@ -123,17 +114,16 @@ export function mountLook(
 
   let W = 0;
   let H = 0;
-  let blockMode: 'auto' | number = 'auto';
-  const block = seg('Block size', [['auto', 'Auto'], ['1', 'S'], ['2', 'M'], ['3', 'L'], ['4', 'XL']] as const, (v) => {
-    blockMode = v === 'auto' ? 'auto' : Number(v);
+  // S..XL are shares of the photo's long side (types.ts), so each size looks alike on any photo
+  let blockSize: BlockSize = 'm';
+  const block = seg('Block size', [['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL']] as const, (v) => {
+    blockSize = v;
     syncBlock();
     opts.onChange(true);
   });
-  const blockVal = block.r.querySelector('.val')!;
   function syncBlock(): void {
-    s.scale = resolveScale(blockMode, W, H, s.scale);
-    block.set(blockMode === 'auto' ? 'auto' : (String(blockMode) as '1'));
-    blockVal.textContent = blockMode === 'auto' && W > 0 ? `Auto picked ${blockLabel(s.scale)}` : '';
+    if (W > 0) s.scale = blockScale(W, H, blockSize);
+    block.set(blockSize);
   }
   syncBlock();
 
@@ -186,7 +176,7 @@ export function mountLook(
     reset() {
       // each photo starts from the defaults (the owner found carried-over settings confusing)
       Object.assign(s, { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) });
-      blockMode = 'auto';
+      blockSize = 'm';
       syncBlock();
       for (const f of syncers) f();
     },

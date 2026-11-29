@@ -50,3 +50,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Change: the phone Look sheet has no title row, fades its settings out at the top when scrolled, and is more see-through.
 - 2026-11-29 Change: the Choose a photo button has a photo icon.
 - 2026-11-29 Feature: loaders while a photo opens, while the Save preview is prepared, and for renders slower than 0.3 s.
+- 2026-11-29 Change: block sizes S/M/L/XL scale with the photo (1%-4% of the long side, up to 192 px blocks); Auto removed, M is the default.

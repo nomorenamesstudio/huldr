@@ -10,7 +10,7 @@ import { erase } from './erase.ts';
 import { boxDownscale, nearestUpscale } from './resample.ts';
 import { scramble } from './scramble.ts';
 import { shapeMask, shapeOf, shapeRect } from './shape.ts';
-import { MCU, type Region, type Settings } from '../types.ts';
+import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
  * Apply one region to `out` in place, in the spec §5.1 order, and return the
@@ -24,8 +24,8 @@ import { MCU, type Region, type Settings } from '../types.ts';
  * resolution with unchanged lengths.
  */
 export function applyRegion(out: Img, region: Region, s: Settings): Rect | null {
-  // trust boundary: settings arrive over the worker protocol; the engine only ever sees an integer 1..4
-  const scale = Math.max(1, Math.min(4, Math.round(s.scale) || 1));
+  // trust boundary: settings arrive over the worker protocol; the engine only ever sees an integer 1..MAX_SCALE
+  const scale = Math.max(1, Math.min(MAX_SCALE, Math.round(s.scale) || 1));
   const B = MCU * scale;
   const c = coreOf(region, out.width, out.height, B);
   if (c === null) return null;

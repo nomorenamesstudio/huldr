@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { placeBar } from '../src/ui/boxbar.ts';
 import { tipPosition } from '../src/ui/tips.ts';
 import { QUALITY, runSave, saveLabel, saveMethod } from '../src/ui/save.ts';
-import { blockLabel, spillLabel } from '../src/ui/look.ts';
+import { spillLabel } from '../src/ui/look.ts';
 import { drawerFor } from '../src/ui/dock.ts';
 
 const area = { x: 0, y: 0, w: 400, h: 600 };
@@ -71,9 +71,6 @@ describe('save', () => {
 describe('look labels', () => {
   it('names spill levels', () => {
     expect([0, 0.3, 0.5, 0.8, 1, 1.4, 1.5, 2].map(spillLabel)).toEqual(['Off', 'Low', 'Low', 'Medium', 'Medium', 'High', 'High', 'Max']);
-  });
-  it('names block sizes', () => {
-    expect([1, 2, 3, 4].map(blockLabel)).toEqual(['S', 'M', 'L', 'XL']);
   });
 });
 

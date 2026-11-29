@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampSetting, SLIDERS, resolveScale, type SliderSpec } from '../src/ui/look.ts';
+import { clampSetting, SLIDERS, type SliderSpec } from '../src/ui/look.ts';
 import { DEFAULTS } from '../src/types.ts';
 
 const QUALITY_SPEC = { min: 70, max: 100, step: 1, default: 92 };
@@ -58,18 +58,3 @@ describe('clampSetting', () => {
   });
 });
 
-describe('resolveScale', () => {
-  it('fixed modes pass straight through', () => {
-    expect(resolveScale(1, 4032, 3024, 3)).toBe(1);
-    expect(resolveScale(4, 0, 0, 2)).toBe(4);
-  });
-
-  it('Auto uses autoScale of the loaded image', () => {
-    expect(resolveScale('auto', 4032, 3024, 1)).toBe(3);
-    expect(resolveScale('auto', 400, 300, 2)).toBe(1);
-  });
-
-  it('Auto before any image keeps the current value', () => {
-    expect(resolveScale('auto', 0, 0, 2)).toBe(2);
-  });
-});

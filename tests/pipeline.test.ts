@@ -6,7 +6,7 @@ import { canvasOf, coreOf } from '../src/glitch/geometry.ts';
 import { applyRegion, renderAll } from '../src/glitch/pipeline.ts';
 import { shapeOf, type Shape } from '../src/glitch/shape.ts';
 import { greyImg, noisyImg, perturbCells, smoothImg } from './helpers.ts';
-import { MCU, type BrushRegion, type RectRegion, type Region, type Settings } from '../src/types.ts';
+import { MCU, type BrushRegion, type RectRegion, type Region, type Settings, MAX_SCALE } from '../src/types.ts';
 
 const W = 320;
 const H = 240;
@@ -16,7 +16,7 @@ const MATRIX: Settings[] = [];
 for (const seed of [1, 2, 3])
   for (const bleed of [0, 2])
     for (const scramble of [true, false])
-      for (const scale of [1, 2, 4])
+      for (const scale of [1, 2, 4, 10])
         for (const colour of ['auto', 'mono'] as const)
           MATRIX.push({ intensity: 0.7, bleed, jag: 2, seed, scramble, scale, colour });
 
@@ -230,7 +230,7 @@ describe('Review Focus 3: overlapping regions', () => {
 describe('colour mode (spec §5.10)', () => {
   /** The shape the pipeline draws for one region: the same calls, same RNG order (pipeline lines 29-44). */
   const shapeFor = (region: Region, s: Settings): { shape: Shape; canvas: Rect; B: number } => {
-    const B = MCU * Math.max(1, Math.min(4, Math.round(s.scale) || 1));
+    const B = MCU * Math.max(1, Math.min(MAX_SCALE, Math.round(s.scale) || 1));
     const c = coreOf(region, W, H, B)!;
     const rng = new Rng(region.seed ?? hashSeed(s.seed, region.id));
     const canvas = canvasOf(c, s, W, H);

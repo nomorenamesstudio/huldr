@@ -3,19 +3,18 @@ import { createImg, type Rect } from '../src/img.ts';
 import { Rng } from '../src/rng.ts';
 import { boxDownscale, nearestUpscale } from '../src/glitch/resample.ts';
 import { shapeMask, shapeOf } from '../src/glitch/shape.ts';
-import { autoScale, MCU, type Core } from '../src/types.ts';
+import { blockScale, MAX_SCALE, MCU, type Core } from '../src/types.ts';
 
-describe('autoScale (spec §5.9)', () => {
-  it('1500x2000 -> 1, 4032x3024 -> 3, 6000x4000 -> 4, 400x300 -> 1', () => {
-    expect(autoScale(1500, 2000)).toBe(1);
-    expect(autoScale(4032, 3024)).toBe(3);
-    expect(autoScale(6000, 4000)).toBe(4);
-    expect(autoScale(400, 300)).toBe(1);
+describe('blockScale: sizes relative to the photo (owner request)', () => {
+  it('a 4032 px iPhone photo: S 48 px, M 64 px, L 96 px, XL 160 px', () => {
+    expect(['s', 'm', 'l', 'xl'].map((z) => blockScale(4032, 3024, z as 's') * MCU)).toEqual([48, 64, 96, 160]);
   });
-
-  it('clamps to 1..4', () => {
-    expect(autoScale(9000, 9000)).toBe(4);
-    expect(autoScale(1, 1)).toBe(1);
+  it('a 2000 px photo: S 16 px, M 32 px, L 48 px, XL 80 px', () => {
+    expect(['s', 'm', 'l', 'xl'].map((z) => blockScale(1500, 2000, z as 's') * MCU)).toEqual([16, 32, 48, 80]);
+  });
+  it('never below one 16 px block, never above MAX_SCALE', () => {
+    expect(blockScale(100, 80, 's')).toBe(1);
+    expect(blockScale(20000, 20000, 'xl')).toBe(MAX_SCALE);
   });
 });
 
