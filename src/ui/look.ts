@@ -1,4 +1,4 @@
-import { autoScale, type Settings } from '../types.ts';
+import { autoScale, DEFAULTS, type Settings } from '../types.ts';
 import { ICON } from './icons.ts';
 import { dragToClose } from './sheetdrag.ts';
 
@@ -48,7 +48,7 @@ function valueText(key: NumericSettingKey, v: number): string {
   return String(v);
 }
 
-export type Look = { setImage(W: number, H: number): void; open(): void; close(): void; toggle(): void; isOpen(): boolean; el: HTMLElement };
+export type Look = { setImage(W: number, H: number): void; reset(): void; open(): void; close(): void; toggle(): void; isOpen(): boolean; el: HTMLElement };
 
 /**
  * The Look controls: a bottom sheet on phones, a floating panel on computers
@@ -83,6 +83,7 @@ export function mountLook(
     return r;
   };
 
+  const syncers: (() => void)[] = []; // re-read every control from `s` after a reset
   for (const spec of SLIDERS) {
     const id = `look-${spec.key}`;
     const hint = spec.key === 'bleed' ? '<p class="hint">How far streaks run out of the box.</p>' : '';
@@ -92,6 +93,10 @@ export function mountLook(
     const val = r.querySelector('.val')!;
     input.value = String(s[spec.key]);
     val.textContent = valueText(spec.key, s[spec.key]);
+    syncers.push(() => {
+      input.value = String(s[spec.key]);
+      val.textContent = valueText(spec.key, s[spec.key]);
+    });
     const write = (final: boolean): void => {
       s[spec.key] = clampSetting(spec, Number(input.value));
       val.textContent = valueText(spec.key, s[spec.key]);
@@ -138,11 +143,13 @@ export function mountLook(
     opts.onChange(true);
   });
   colour.set(s.colour);
+  syncers.push(() => colour.set(s.colour));
 
   const sw = row(`<div class="sw"><div><div class="lab"><span id="look-scr-l">Shuffle pixels</span></div><p class="hint">Extra scramble on top of the erase.</p></div>
     <button type="button" class="toggle" role="switch" aria-labelledby="look-scr-l"></button></div>`);
   const toggle = sw.querySelector<HTMLButtonElement>('.toggle')!;
   toggle.setAttribute('aria-checked', String(s.scramble));
+  syncers.push(() => toggle.setAttribute('aria-checked', String(s.scramble)));
   toggle.addEventListener('click', () => {
     s.scramble = !s.scramble;
     toggle.setAttribute('aria-checked', String(s.scramble));
@@ -150,9 +157,8 @@ export function mountLook(
   });
 
   // the seed itself stays internal: people want "a different glitch", not a number
-  const vr = row(`<div class="lab"><span>Variation</span></div>
-    <p class="hint">Same photo, a different glitch.</p>
-    <button type="button" class="btn ghost wide-s">${ICON.dice}<span>Shuffle all</span></button>`);
+  const vr = row(`<div class="sw"><div class="lab"><span>Variation</span></div>
+    <button type="button" class="btn ghost">${ICON.dice}<span>Re-roll</span></button></div>`);
   vr.querySelector('.btn')!.addEventListener('click', () => {
     s.seed = Math.floor(Math.random() * 2 ** 31);
     opts.onShuffleAll();
@@ -176,6 +182,13 @@ export function mountLook(
 
   return {
     el,
+    reset() {
+      // each photo starts from the defaults (the owner found carried-over settings confusing)
+      Object.assign(s, { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) });
+      blockMode = 'auto';
+      syncBlock();
+      for (const f of syncers) f();
+    },
     setImage(w, h) {
       W = w;
       H = h;

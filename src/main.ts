@@ -279,6 +279,7 @@ async function loadFile(file: File): Promise<void> {
   view.setImage(bitmap, W, H);
   view.fit();
   look.setImage(W, H);
+  look.reset(); // a new photo starts from the default look
   if (desktop.matches && !look.isOpen()) look.open();
   setTool('box');
   requestRender(true);
