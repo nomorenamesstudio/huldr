@@ -90,6 +90,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 }
 .btn.ghost { background: var(--slate); }
 .btn.ghost:hover { background: #33343a; }
+/* on slate sheets the plain ghost fill vanishes: lift it and give it an edge */
+.sheet .btn.ghost { background: var(--rule); box-shadow: inset 0 0 0 1px rgba(238, 236, 230, 0.12); }
+.sheet .btn.ghost:hover { background: #45464c; }
 .btn.primary { background: var(--bone); color: var(--ink); }
 .btn.primary:hover { background: #fff; }
 .btn.big { height: 52px; font-size: 16px; }

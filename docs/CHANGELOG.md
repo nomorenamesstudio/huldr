@@ -44,3 +44,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Fix: tidier Variation row in Look; the Find eyes options fit on one line; the dock hides behind the open Look sheet on phones.
 - 2026-11-29 Change: Look no longer shows the variation number; Shuffle all stays.
 - 2026-11-29 Change: a new photo starts from the default look; Variation is one line with a Re-roll button.
+- 2026-11-29 Fix: secondary buttons inside sheets have enough contrast to read as buttons.
