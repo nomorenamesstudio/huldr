@@ -11,3 +11,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: pure helpers for the rectangle tool, brush block painting and eye-box padding.
 - 2026-11-29 Feature: tolerant baseline JPEG decoder that resyncs at restart markers and never throws on a corrupt scan.
 - 2026-11-29 Feature: scan splitting and segment corruption (swap, smear, bit rot) ported from the reference script.
+- 2026-11-29 Feature: worker message types and image loader (HEIC message, EXIF orientation, strip reads under the iOS canvas limit, transparency flattened to white).
