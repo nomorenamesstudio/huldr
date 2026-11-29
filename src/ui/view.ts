@@ -1,0 +1,239 @@
+import type { Rect } from '../img.ts';
+import type { Crop } from '../protocol.ts';
+
+export const MAX_DISPLAY_PIXELS = 16_000_000;
+
+/**
+ * The image viewport: a display canvas (image scaled down to MAX_DISPLAY_PIXELS),
+ * a pristine copy of the same bitmap behind it for "hold to compare", and a
+ * screen-resolution overlay for tools. Zoom = wheel/pinch, pan = middle mouse
+ * or two fingers; Space is reserved for compare, not pan.
+ */
+export class View {
+  onViewChange: () => void = () => {};
+
+  readonly overlay: CanvasRenderingContext2D;
+
+  private host: HTMLElement;
+  private wrap: HTMLDivElement;
+  private cvImg: HTMLCanvasElement;
+  private cvOrig: HTMLCanvasElement;
+  private cvOverlay: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private ctxOrig: CanvasRenderingContext2D;
+  private tmp: HTMLCanvasElement;
+  private tmpCtx: CanvasRenderingContext2D;
+  private bitmap: ImageBitmap | null = null;
+  private W = 0;
+  private H = 0;
+  private sc = 1; // image px → display canvas px
+  private dw = 0;
+  private dh = 0;
+  private z = 1;
+  private tx = 0;
+  private ty = 0;
+  private pan: { x: number; y: number } | null = null;
+  private pinchDist = 0;
+  private pinchMid = { x: 0, y: 0 };
+  private pointers = new Map<number, { x: number; y: number }>();
+
+  constructor(host: HTMLElement) {
+    this.host = host;
+    host.classList.add('view');
+    const cv = (cls: string) => {
+      const c = document.createElement('canvas');
+      c.className = cls;
+      return c;
+    };
+    this.cvOrig = cv('cv-orig');
+    this.cvImg = cv('cv-img');
+    this.cvOverlay = cv('cv-overlay');
+    this.wrap = document.createElement('div');
+    this.wrap.className = 'view-wrap';
+    this.wrap.append(this.cvOrig, this.cvImg);
+    host.append(this.wrap, this.cvOverlay);
+    this.ctx = this.cvImg.getContext('2d', { alpha: false })!;
+    this.ctxOrig = this.cvOrig.getContext('2d', { alpha: false })!;
+    this.overlay = this.cvOverlay.getContext('2d')!;
+    this.tmp = document.createElement('canvas');
+    this.tmpCtx = this.tmp.getContext('2d')!;
+
+    // The overlay is screen-resolution: keep it matched to the host size.
+    new ResizeObserver(() => {
+      this.cvOverlay.width = host.clientWidth;
+      this.cvOverlay.height = host.clientHeight;
+      this.onViewChange();
+    }).observe(host);
+
+    host.addEventListener('pointerdown', this.onDown);
+    host.addEventListener('pointermove', this.onMove);
+    host.addEventListener('pointerup', this.onUp);
+    host.addEventListener('pointercancel', this.onUp);
+    host.addEventListener('wheel', this.onWheel, { passive: false });
+  }
+
+  setImage(bitmap: ImageBitmap, W: number, H: number): void {
+    this.bitmap = bitmap;
+    this.W = W;
+    this.H = H;
+    this.sc = Math.min(1, Math.sqrt(MAX_DISPLAY_PIXELS / (W * H)));
+    this.dw = Math.max(1, Math.round(W * this.sc));
+    this.dh = Math.max(1, Math.round(H * this.sc));
+    for (const c of [this.cvImg, this.cvOrig]) {
+      c.width = this.dw;
+      c.height = this.dh;
+    }
+    for (const ctx of [this.ctx, this.ctxOrig]) {
+      // canvas sizing resets these; the big downscale deserves 'high'
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, 0, 0, this.dw, this.dh);
+    }
+    this.host.classList.remove('comparing');
+    this.fit();
+  }
+
+  /** Undo the previous dirty rects from the pristine bitmap, then draw the fresh crops (scaled). */
+  patch(crops: Crop[], previousDirty: Rect[]): void {
+    if (!this.bitmap) return;
+    for (const r of previousDirty) {
+      const x0 = Math.max(0, Math.min(r.x0, this.W));
+      const y0 = Math.max(0, Math.min(r.y0, this.H));
+      const x1 = Math.max(x0, Math.min(r.x1, this.W));
+      const y1 = Math.max(y0, Math.min(r.y1, this.H));
+      if (x1 === x0 || y1 === y0) continue;
+      this.ctx.drawImage(
+        this.bitmap,
+        x0, y0, x1 - x0, y1 - y0,
+        x0 * this.sc, y0 * this.sc, (x1 - x0) * this.sc, (y1 - y0) * this.sc,
+      );
+    }
+    for (const c of crops) {
+      const cw = c.image.width;
+      const ch = c.image.height;
+      if (this.tmp.width !== cw || this.tmp.height !== ch) {
+        this.tmp.width = cw;
+        this.tmp.height = ch;
+      }
+      this.tmpCtx.putImageData(new ImageData(c.image.data as Uint8ClampedArray<ArrayBuffer>, cw, ch), 0, 0);
+      this.ctx.drawImage(
+        this.tmp,
+        0, 0, cw, ch,
+        c.rect.x0 * this.sc, c.rect.y0 * this.sc, cw * this.sc, ch * this.sc,
+      );
+    }
+  }
+
+  showOriginal(on: boolean): void {
+    this.host.classList.toggle('comparing', on);
+  }
+
+  /** Client (screen) coordinates → full-resolution image pixels. */
+  toImage(clientX: number, clientY: number): { x: number; y: number } {
+    const r = this.host.getBoundingClientRect();
+    return {
+      x: (clientX - r.left - this.tx) / (this.z * this.sc),
+      y: (clientY - r.top - this.ty) / (this.z * this.sc),
+    };
+  }
+
+  private fit(): void {
+    const hw = this.host.clientWidth;
+    const hh = this.host.clientHeight;
+    if (!this.dw || !hw || !hh) return;
+    this.z = Math.min(hw / this.dw, hh / this.dh);
+    this.tx = (hw - this.dw * this.z) / 2;
+    this.ty = (hh - this.dh * this.z) / 2;
+    this.apply();
+    this.onViewChange();
+  }
+
+  private apply(): void {
+    this.wrap.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.z})`;
+  }
+
+  private toHost(clientX: number, clientY: number): { x: number; y: number } {
+    const r = this.host.getBoundingClientRect();
+    return { x: clientX - r.left, y: clientY - r.top };
+  }
+
+  private zoomAt(px: number, py: number, factor: number): void {
+    const nz = Math.min(64, Math.max(0.02, this.z * factor));
+    const k = nz / this.z;
+    this.tx = px - (px - this.tx) * k;
+    this.ty = py - (py - this.ty) * k;
+    this.z = nz;
+  }
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    if (!this.bitmap) return;
+    const p = this.toHost(e.clientX, e.clientY);
+    this.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0022));
+    this.apply();
+    this.onViewChange();
+  };
+
+  private onDown = (e: PointerEvent): void => {
+    if (e.button === 1) {
+      e.preventDefault(); // middle button pans; suppress the autoscroll icon
+      this.host.setPointerCapture(e.pointerId);
+      this.pan = { x: e.clientX, y: e.clientY };
+      this.host.classList.add('panning');
+      return;
+    }
+    if (e.pointerType === 'touch') {
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pointers.size === 2) {
+        for (const id of this.pointers.keys()) this.host.setPointerCapture(id);
+        const p = this.pinchInfo();
+        if (p) {
+          this.pinchDist = p.dist;
+          this.pinchMid = p.mid;
+        }
+      }
+    }
+  };
+
+  private pinchInfo(): { dist: number; mid: { x: number; y: number } } | null {
+    const [a, b] = [...this.pointers.values()];
+    if (!a || !b) return null;
+    const r = this.host.getBoundingClientRect();
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+      mid: { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top },
+    };
+  }
+
+  private onMove = (e: PointerEvent): void => {
+    if (this.pan) {
+      this.tx += e.clientX - this.pan.x;
+      this.ty += e.clientY - this.pan.y;
+      this.pan = { x: e.clientX, y: e.clientY };
+      this.apply();
+      this.onViewChange();
+      return;
+    }
+    if (!this.pointers.has(e.pointerId)) return;
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pointers.size < 2) return;
+    const p = this.pinchInfo();
+    if (!p) return;
+    if (this.pinchDist > 0 && p.dist > 0) this.zoomAt(p.mid.x, p.mid.y, p.dist / this.pinchDist);
+    this.tx += p.mid.x - this.pinchMid.x;
+    this.ty += p.mid.y - this.pinchMid.y;
+    this.pinchDist = p.dist;
+    this.pinchMid = p.mid;
+    this.apply();
+    this.onViewChange();
+  };
+
+  private onUp = (e: PointerEvent): void => {
+    if (this.pan) {
+      this.pan = null;
+      this.host.classList.remove('panning');
+    }
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinchDist = 0;
+  };
+}
