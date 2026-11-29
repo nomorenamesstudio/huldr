@@ -49,3 +49,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Fix: sliders and switches in the Look sheet no longer trigger the pull-to-close; rounded handle; no intro line.
 - 2026-11-29 Change: the phone Look sheet has no title row, fades its settings out at the top when scrolled, and is more see-through.
 - 2026-11-29 Change: the Choose a photo button has a photo icon.
+- 2026-11-29 Feature: loaders while a photo opens, while the Save preview is prepared, and for renders slower than 0.3 s.

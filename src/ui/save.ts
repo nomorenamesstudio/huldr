@@ -102,19 +102,19 @@ export function mountSave(
   el.innerHTML = `
     <div class="drag-zone"><div class="grab" aria-hidden="true"></div>
     <div class="sheet-head"><h2 id="save-title">Save photo</h2><button type="button" class="icon-btn close" aria-label="Close">${ICON.close}</button></div></div>
-    <div class="save-prev"><img alt=""><div class="meta"><b></b><span class="dims"></span><span>Location and camera details removed</span></div></div>
+    <div class="save-prev"><div class="prev-box"><img alt=""><span class="spinner" aria-hidden="true"></span></div><div class="meta"><b></b><span class="dims"></span><span>Location and camera details removed</span></div></div>
     <div class="row"><div class="lab">Quality</div>
       <div class="seg" role="group" aria-label="Quality">
         <button type="button" data-q="smaller">Smaller</button><button type="button" data-q="high" aria-pressed="true">High</button><button type="button" data-q="best">Best</button>
       </div></div>
-    <button type="button" class="btn primary wide go" disabled>${ICON.save}<span>Preparing…</span></button>`;
+    <button type="button" class="btn primary wide go" disabled>${ICON.save}<span class="spinner" aria-hidden="true"></span><span class="go-label">Preparing…</span></button>`;
   host.append(scrim, el);
 
   const img = el.querySelector('img')!;
   const nameEl = el.querySelector('.meta b')!;
   const dims = el.querySelector('.dims')!;
   const go = el.querySelector<HTMLButtonElement>('.go')!;
-  const goLabel = go.querySelector('span')!;
+  const goLabel = go.querySelector('.go-label')!;
   let quality: QualityName = 'high';
   let blob: Blob | null = null;
   let previewUrl: string | null = null;
@@ -126,6 +126,8 @@ export function mountSave(
     const my = ++token;
     blob = null;
     go.disabled = true;
+    go.classList.add('busy');
+    el.classList.add('preparing');
     goLabel.textContent = 'Preparing…';
     opts.requestExport(QUALITY[quality]).then(
       (bytes) => {
@@ -135,12 +137,16 @@ export function mountSave(
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = URL.createObjectURL(blob);
         img.src = previewUrl;
+        el.classList.remove('preparing');
+        go.classList.remove('busy');
         goLabel.textContent = saveLabel(method);
         go.disabled = false;
       },
       (err: unknown) => {
         if (my !== token) return;
         goLabel.textContent = 'Couldn’t prepare';
+        el.classList.remove('preparing');
+        go.classList.remove('busy');
         opts.onError(err instanceof Error ? err.message : String(err));
       },
     );

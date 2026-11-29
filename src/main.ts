@@ -60,6 +60,7 @@ app.innerHTML = `
     </header>
     <div class="stage" id="stage"></div>
   </section>
+  <div class="loading" id="loading" hidden role="status"><span class="spinner" aria-hidden="true"></span><span>Opening photo…</span></div>
   <input type="file" id="file" accept="image/*" hidden>`;
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -170,9 +171,18 @@ let dirty: Rect[] = [];
 let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error): void } | null = null;
 let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
+let busyTimer: ReturnType<typeof setTimeout> | undefined;
+/** a small spinner by the zoom buttons, only for renders slower than 0.3 s */
+function renderBusy(on: boolean): void {
+  clearTimeout(busyTimer);
+  if (on) busyTimer = setTimeout(() => stage.classList.add('rendering'), 300);
+  else stage.classList.remove('rendering');
+}
+
 function postRender(): void {
   job++;
   lastRenderJob = job;
+  renderBusy(true);
   worker.postMessage({ type: 'render', job, regions: state.regions, settings: state.settings });
 }
 
@@ -204,12 +214,14 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     pendingLoad = null;
   } else if (m.type === 'rendered') {
     if (m.job !== lastRenderJob) return; // a newer render is already posted
+    renderBusy(false);
     view.patch(m.crops, dirty);
     dirty = m.crops.map((c) => c.rect);
   } else if (m.type === 'exported') {
     if (pendingExport?.job === m.job) pendingExport.resolve(m.jpeg);
     pendingExport = null;
   } else if (m.type === 'error') {
+    if (m.job === lastRenderJob) renderBusy(false); // a failed render must not leave the spinner on
     if (m.job === -1 && pendingLoad) {
       pendingLoad.reject(new Error(m.message));
       pendingLoad = null;
@@ -227,8 +239,18 @@ let loadSeq = 0;
 let detectOk: boolean | null = null;
 let currentFile: Blob | null = null;
 
+const loading = $('loading');
 async function loadFile(file: File): Promise<void> {
   const seq = ++loadSeq;
+  loading.hidden = false;
+  try {
+    await openFile(file, seq);
+  } finally {
+    if (seq === loadSeq) loading.hidden = true;
+  }
+}
+
+async function openFile(file: File, seq: number): Promise<void> {
   let dims: { width: number; height: number };
   try {
     // full-resolution decode happens in the worker
