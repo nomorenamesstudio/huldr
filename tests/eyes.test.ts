@@ -68,3 +68,27 @@ describe('scaleBoxes', () => {
 });
 
 import { scaleBoxes } from '../src/detect/faces.ts';
+
+import { mergeBoxes, tileRects } from '../src/detect/faces.ts';
+
+describe('tiled detection helpers', () => {
+  it('covers the whole image with overlapping square tiles', () => {
+    const t = tileRects(1000, 600, 400, 300);
+    expect(t[0]).toEqual({ x: 0, y: 0, w: 400, h: 400 });
+    const right = Math.max(...t.map((r) => r.x + r.w));
+    const bottom = Math.max(...t.map((r) => r.y + r.h));
+    expect(right).toBe(1000);
+    expect(bottom).toBe(600);
+    for (const r of t) expect(r.w).toBe(400);
+  });
+  it('gives one tile when the image is smaller than a tile', () => {
+    expect(tileRects(300, 200, 400, 300)).toEqual([{ x: 0, y: 0, w: 300, h: 200 }]);
+  });
+  it('merges overlapping boxes and keeps separate ones', () => {
+    const a = { x: 100, y: 100, w: 100, h: 40 };
+    const b = { x: 105, y: 102, w: 98, h: 40 };
+    const c = { x: 400, y: 100, w: 100, h: 40 };
+    expect(mergeBoxes([a, b, c])).toHaveLength(2);
+    expect(mergeBoxes([a, c])).toHaveLength(2);
+  });
+});

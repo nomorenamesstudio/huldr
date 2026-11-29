@@ -289,7 +289,7 @@ async function runDetect(o: EyesOptions, replace: boolean): Promise<void> {
   dock.setEyesBusy(true);
   const { W, H } = state;
   try {
-    const scale = Math.min(1, 1024 / Math.max(W, H)); // long side 1024, never upscale
+    const scale = Math.min(1, 1600 / Math.max(W, H)); // long side 1600, never upscale
     const small = await createImageBitmap(currentFile, {
       imageOrientation: 'from-image',
       resizeWidth: Math.max(1, Math.round(W * scale)),
