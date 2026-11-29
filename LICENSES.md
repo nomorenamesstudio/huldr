@@ -22,10 +22,10 @@ converted to RGB, resized so the long side is ≤ 2400 px (never upscaled; sourc
 output verified to have empty `Image.open(p).getexif()`. Download date: 2026-11-29.
 
 - **portrait-colour.jpg**
-  - Title: Gene Autry, NPG 94 39
-  - Author: Harry Warnecke / Robert F. Cranston (photographers); credit National Portrait Gallery, Smithsonian Institution (NPG.73.46)
-  - Licence: CC0 1.0 Universal (Creative Commons Zero, Public Domain Dedication); also public domain in the United States (published 1931–1963; confirmed by National Portrait Gallery/Smithsonian review)
-  - Source page: https://commons.wikimedia.org/wiki/File%3AGene_Autry%2C_NPG_94_39.jpg
+  - Title: Dr Prash Ladva
+  - Author: not given (unknown; self-made CC0 on Wikimedia Commons; structured data: depicts "head shot", "businessperson")
+  - Licence: CC0 1.0 Universal (Creative Commons Zero, Public Domain Dedication)
+  - Source page: https://commons.wikimedia.org/wiki/File%3ADr_Prash_Ladva.jpg
   - Download date: 2026-11-29
 
 - **portrait-mono.jpg**
