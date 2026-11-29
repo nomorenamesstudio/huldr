@@ -11,15 +11,21 @@ const ctx = self as unknown as {
 
 const state: WorkerState = { source: null, out: null, lastOkJob: null };
 
+let loadSeq = 0;
+
 ctx.onmessage = async (e) => {
   const msg = e.data;
   if (msg.type === 'loadFile') {
-    // full-resolution decode happens here, off the main thread (review finding 5)
+    // full-resolution decode happens here, off the main thread. Decodes can finish
+    // out of order, so only the newest load may become the source (or report an error).
+    const seq = ++loadSeq;
     try {
       const image = await loadImage(msg.file);
+      if (seq !== loadSeq) return;
       handleMessage(state, { type: 'load', image });
       ctx.postMessage({ type: 'loaded', width: image.width, height: image.height }, []);
     } catch (err) {
+      if (seq !== loadSeq) return;
       ctx.postMessage({ type: 'error', job: -1, message: err instanceof Error ? err.message : String(err) }, []);
     }
     return;

@@ -85,3 +85,37 @@ describe('dock', () => {
     expect(drawerFor('eyes')).toBe('eyes');
   });
 });
+
+import { latestWins } from '../src/ui/serial.ts';
+
+describe('latestWins', () => {
+  it('runs once at a time and replays only the newest request made meanwhile', async () => {
+    const seen: number[] = [];
+    let release!: () => void;
+    const run = latestWins(async (n: number) => {
+      seen.push(n);
+      if (n === 1) await new Promise<void>((r) => (release = r));
+    });
+    run(1);
+    run(2);
+    run(3); // 2 is superseded by 3 while 1 runs
+    expect(seen).toEqual([1]);
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([1, 3]);
+  });
+  it('cancel() drops a queued request', async () => {
+    const seen: number[] = [];
+    let release!: () => void;
+    const run = latestWins(async (n: number) => {
+      seen.push(n);
+      if (n === 1) await new Promise<void>((r) => (release = r));
+    });
+    run(1);
+    run(2);
+    run.cancel();
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([1]);
+  });
+});

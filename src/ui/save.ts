@@ -74,7 +74,7 @@ function detectMethod(sample: File): SaveMethod {
   return saveMethod({ canShareFiles, hasPicker: 'showSaveFilePicker' in window });
 }
 
-export type SaveSheet = { open(): void; close(): void; isOpen(): boolean };
+export type SaveSheet = { open(): void; close(): void; isOpen(): boolean; refresh(): void };
 
 /**
  * The Save sheet. Opening it asks for the export right away, so the bytes are
@@ -188,5 +188,14 @@ export function mountSave(
     if (open && e.key === 'Escape') setOpen(false);
   });
 
-  return { open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open };
+  return {
+    open: () => setOpen(true),
+    close: () => {
+      if (open) setOpen(false);
+    },
+    isOpen: () => open,
+    refresh: () => {
+      if (open) prepare();
+    },
+  };
 }

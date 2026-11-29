@@ -29,3 +29,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: UI redesign: first screen, tool dock (Box, Paint, Erase, Find eyes, Look) with an options drawer, on-box New glitch/Delete, Look as a sheet or floating panel, zoom buttons, one-time tips, platform-native saving, Geist and Geist Pixel fonts; photos decode in the worker.
 - 2026-11-29 Feature: four public-domain example photos behind "Try an example".
 - 2026-11-29 Fix: Find eyes also scans overlapping tiles, so small faces in group photos are found.
+- 2026-11-29 Fix: a slower earlier photo load can no longer replace the newest photo in the worker; Find eyes re-runs with options changed mid-detection and ignores results for a replaced photo; the Save sheet closes on a new photo and re-prepares after edits.

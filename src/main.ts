@@ -10,6 +10,7 @@ import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
 import { ICON } from './ui/icons.ts';
 import { mountLook } from './ui/look.ts';
 import { mountSave } from './ui/save.ts';
+import { latestWins } from './ui/serial.ts';
 import { mountTips } from './ui/tips.ts';
 import { showToast } from './ui/toast.ts';
 import { mountTools } from './ui/tools.ts';
@@ -84,7 +85,10 @@ const tools = mountTools(view, {
   W: () => state.W,
   H: () => state.H,
   tool: () => state.tool,
-  changed: (final) => requestRender(final),
+  changed: (final) => {
+    requestRender(final);
+    if (final) save.refresh(); // an open Save sheet re-prepares so it never holds stale bytes
+  },
   drawn: () => boxbar.show(state.tool === 'paint' || state.tool === 'erase' ? null : tools.selectionRect()),
 });
 view.onViewChange = () => {
@@ -100,7 +104,7 @@ const dock = mountDock(editor, {
     tools.setBrushSize(px);
     tools.draw();
   },
-  onEyesOptions: (o) => void runDetect(o, true),
+  onEyesOptions: (o) => detect({ o, replace: true }),
   onResize: () => tips.reflow(),
 });
 
@@ -135,7 +139,7 @@ function setTool(t: DockTool): void {
   state.tool = t;
   dock.setTool(t);
   tools.draw();
-  if (t === 'eyes' && was !== 'eyes') void runDetect(dock.eyesOptions(), false);
+  if (t === 'eyes' && was !== 'eyes') detect({ o: dock.eyesOptions(), replace: false });
 }
 dock.setTool('box');
 
@@ -240,6 +244,8 @@ async function loadFile(file: File): Promise<void> {
     bitmap.close();
     return;
   }
+  save.close(); // a sheet prepared for the previous photo must not stay live
+  detect.cancel();
   currentFile = file;
   state.name = file.name;
   state.W = W;
@@ -277,15 +283,15 @@ async function loadFile(file: File): Promise<void> {
 
 /* ---------- find eyes ---------- */
 
-let detecting = false;
-async function runDetect(o: EyesOptions, replace: boolean): Promise<void> {
-  if (!currentFile || !state.W || detecting) return;
+// one detection at a time; option changes made meanwhile re-run with the newest options
+const detect = latestWins(async ({ o, replace }: { o: EyesOptions; replace: boolean }) => {
+  if (!currentFile || !state.W) return;
   if (detectOk === false) {
     showToast('Face finding isn’t available here. Draw a box instead.');
     setTool('box');
     return;
   }
-  detecting = true;
+  const seq = loadSeq; // a new photo mid-detection makes these results stale
   dock.setEyesBusy(true);
   const { W, H } = state;
   try {
@@ -302,6 +308,7 @@ async function runDetect(o: EyesOptions, replace: boolean): Promise<void> {
     } finally {
       small.close();
     }
+    if (seq !== loadSeq) return;
     const found = scaleBoxes(boxes, W / bw, W, H).filter((b) => b.w > 0 && b.h > 0);
     if (replace || found.length) state.regions = state.regions.filter((r) => !(r.kind === 'rect' && r.auto));
     if (state.selected !== null && !state.regions.some((r) => r.id === state.selected)) state.selected = null;
@@ -311,14 +318,14 @@ async function runDetect(o: EyesOptions, replace: boolean): Promise<void> {
     }
     for (const b of found) state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, auto: true });
     requestRender(true);
+    save.refresh();
     tools.draw();
   } catch (err) {
-    showToast(err instanceof Error ? err.message : 'Finding faces failed.');
+    if (seq === loadSeq) showToast(err instanceof Error ? err.message : 'Finding faces failed.');
   } finally {
-    detecting = false;
     dock.setEyesBusy(false);
   }
-}
+});
 
 /* ---------- inputs ---------- */
 
