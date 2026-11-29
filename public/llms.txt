@@ -1,0 +1,24 @@
+# huldr
+
+> huldr is a free, open-source photo censor that runs in the browser. It hides eyes or faces in a photo by first erasing the area irreversibly (averaging it into coarse cells plus noise) and then covering it with a corrupted-JPEG glitch effect instead of a black bar or blur. Nothing is uploaded; it works offline and strips EXIF/GPS metadata on save.
+
+- App: https://nomorenamesstudio.github.io/huldr/
+- Source and docs: https://github.com/nomorenamesstudio/huldr
+
+## What it does
+
+- Find eyes: on-device face detection (MediaPipe) covers the eyes of every face it finds, as one band or one box per eye.
+- Box, Paint and Erase tools for anything else; boxes can be moved, resized, re-rolled and deleted.
+- Look settings: glitch amount, spill, ragged edge, block size (relative to the photo), colour or mono, re-roll.
+- Save: JPEG without metadata; share sheet on phones, "Save as…" in Chrome, download elsewhere.
+
+## Privacy
+
+- All processing happens on the device, in a Web Worker. No network requests while editing.
+- The erase is tested: changing hidden pixels while keeping each cell's average must leave the saved file byte-identical.
+- MediaPipe's usage-statistics telemetry is removed at build time.
+
+## Not supported
+
+- HEIC files dropped in directly (the iPhone photo picker converts to JPEG automatically).
+- Video.
