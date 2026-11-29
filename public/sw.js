@@ -1,9 +1,17 @@
-// shortcut: one cache, never pruned. Old hashed assets pile up a few hundred KB per release. Prune on activate if it ever matters.
+// The build stamps the cache name below (vite.config.ts rewrites it in dist/sw.js);
+// activate deletes older 'huldr-*' caches. Dev serves this file unchanged.
 const CACHE = 'huldr-v1';
 
 self.addEventListener('install', () => self.skipWaiting());
 
-self.addEventListener('activate', () => self.clients.claim());
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) if (key.startsWith('huldr-') && key !== CACHE) await caches.delete(key);
+      await self.clients.claim();
+    })(),
+  );
+});
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;

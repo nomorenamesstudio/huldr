@@ -15,6 +15,10 @@ function landmarker(): Promise<FaceLandmarker> {
         numFaces: 10,
       });
     })();
+    // a failed load must not be cached forever: clear it so the next click retries
+    landmarkerPromise.catch(() => {
+      landmarkerPromise = null;
+    });
   }
   return landmarkerPromise;
 }

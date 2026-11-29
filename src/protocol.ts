@@ -4,7 +4,7 @@ import type { Region, Settings } from './types.ts';
 export type ToWorker =
   | { type: 'load'; image: Img }
   | { type: 'render'; job: number; regions: Region[]; settings: Settings }
-  | { type: 'export'; job: number; quality: number };
+  | { type: 'export'; job: number; renderJob: number; quality: number };
 
 export type Crop = { rect: Rect; image: Img };
 

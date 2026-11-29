@@ -8,7 +8,7 @@ const ctx = self as unknown as {
   postMessage(msg: FromWorker, transfer: Transferable[]): void;
 };
 
-const state: WorkerState = { source: null, out: null };
+const state: WorkerState = { source: null, out: null, lastOkJob: null };
 
 ctx.onmessage = (e) => {
   const r = handleMessage(state, e.data);

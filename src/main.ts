@@ -418,5 +418,5 @@ exportBtn.addEventListener('click', () => {
   if (!state.W) return;
   clearTimeout(renderTimer);
   postRender();
-  worker.postMessage({ type: 'export', job, quality: state.quality });
+  worker.postMessage({ type: 'export', job, renderJob: job, quality: state.quality });
 });

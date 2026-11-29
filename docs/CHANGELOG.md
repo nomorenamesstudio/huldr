@@ -25,3 +25,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: README, architecture, setup and index docs.
 - 2026-11-29 Feature: block size and colour controls, mobile bottom-sheet layout, floating region actions on phones.
 - 2026-11-29 Fix: auto-detect label before a photo is loaded; no empty black canvas before load.
+- 2026-11-29 Fix: saving refuses unless it matches a successful render (never the uncensored source); MediaPipe usage telemetry stripped at build time; offline cache refreshes per release; failed model loads retry; CI typechecks.

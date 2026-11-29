@@ -42,6 +42,7 @@ The worker owns the full-resolution image; after load the main thread only ever 
 - Every edit sends only the region list and settings, debounced at 150 ms, with an incrementing job number; results from stale jobs are dropped. The worker re-renders all regions from the source and posts back the affected crops; the main thread patches its display canvas (capped at 16 M px).
 - Export is a message too: the worker encodes the JPEG, the main thread downloads the blob.
 - Auto-detect is the one exception: MediaPipe needs `importScripts`, which module workers lack, so detection runs on the main thread — one-off, on a bitmap downscaled to a 1024 px long side, about 100 ms.
+- **MediaPipe telemetry.** `@mediapipe/tasks-vision` ships an always-on Google usage-stats collector that POSTs protobuf to `odml.pa.googleapis.com` every 60 s, with no opt-out. The build strips it: a Vite transform in `vite.config.ts` replaces the collector's send call with a no-op, and `tests/no-telemetry.test.ts` (run after `npm run build`, as CI does) fails if the endpoint reappears in `dist/`. The CSP in `index.html` stays as a second layer — if the strip ever regresses, the browser still refuses the connection.
 
 Memory: the worker holds two full-res buffers, about 96 MB each at 24 MP. Fine on current phones; if iOS ever chokes, the release valve is dropping the output buffer between renders.
 
