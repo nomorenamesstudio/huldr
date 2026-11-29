@@ -41,7 +41,7 @@ app.innerHTML = `
     <h1 class="mark" data-t="huldr">huldr</h1>
     <p class="lede">Hide eyes and faces in a photo with a glitch, not a black bar.</p>
     <div class="empty-actions">
-      <button type="button" class="btn primary big" id="choose">Choose a photo</button>
+      <button type="button" class="btn primary big" id="choose">${ICON.photo}<span>Choose a photo</span></button>
     </div>
     <p class="fine">Your photo never leaves this device.<span class="drop-hint"> You can also drop or paste one here.</span></p>
     <section class="examples" id="examples" aria-labelledby="examples-title">
