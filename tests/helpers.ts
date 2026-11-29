@@ -25,6 +25,17 @@ export function noisyImg(w: number, h: number, seed: number): Img {
   return img;
 }
 
+/** Entropy scan byte range: after the SOS segment header, up to (excluding) the final EOI. */
+export function scanRange(j: Uint8Array): { start: number; end: number } {
+  let i = 2;
+  for (;;) {
+    if (j[i] !== 0xff) throw new Error(`expected marker at ${i}`);
+    if (j[i + 1] === 0xda) break;
+    i += 2 + ((j[i + 2] << 8) | j[i + 3]);
+  }
+  return { start: i + 2 + ((j[i + 2] << 8) | j[i + 3]), end: j.length - 2 };
+}
+
 /** Peak signal-to-noise ratio over the RGB channels only, in dB. */
 export function psnr(a: Img, b: Img): number {
   let mse = 0;

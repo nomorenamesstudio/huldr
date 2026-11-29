@@ -9,3 +9,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: irreversible erase step (coarse cell averaging + seeded noise), region geometry, pixel scramble.
 - 2026-11-29 Feature: baseline JPEG encoder (4:2:0, Annex K tables) with a restart marker after every MCU.
 - 2026-11-29 Feature: pure helpers for the rectangle tool, brush block painting and eye-box padding.
+- 2026-11-29 Feature: tolerant baseline JPEG decoder that resyncs at restart markers and never throws on a corrupt scan.
