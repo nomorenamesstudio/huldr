@@ -1,4 +1,7 @@
-name: Deploy to GitHub Pages
+name: Test and deploy
+
+# Tests run on every push to main. Deploying waits until Pages is set up:
+# enable Pages (Source: GitHub Actions), then set the repo variable PAGES_ENABLED=true.
 
 on:
   push:
@@ -26,12 +29,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - if: vars.PAGES_ENABLED == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
     needs: build
+    if: vars.PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
