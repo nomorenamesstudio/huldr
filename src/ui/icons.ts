@@ -1,0 +1,19 @@
+// Inline SVG icons (stroke = currentColor), 24×24 grid.
+const svg = (body: string, sw = 1.8): string =>
+  `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+
+export const ICON = {
+  box: svg('<rect x="4" y="6" width="16" height="12" rx="1.5" stroke-dasharray="3 2.2"/>'),
+  paint: svg('<path d="M14.5 4.5l5 5L10 19H5v-5z"/>'),
+  erase: svg('<path d="M7 20h12M5.5 15.5l9-9 4 4-9 9H8z"/>'),
+  eyes: svg('<circle cx="7.5" cy="12" r="3.5"/><circle cx="16.5" cy="12" r="3.5"/><path d="M11 12h2"/>'),
+  look: svg('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),
+  save: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', 2),
+  dice: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.1" fill="currentColor"/><circle cx="15" cy="15" r="1.1" fill="currentColor"/><circle cx="15" cy="9" r="1.1" fill="currentColor"/><circle cx="9" cy="15" r="1.1" fill="currentColor"/>'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>', 2),
+  minus: svg('<path d="M5 12h14"/>', 2),
+  fit: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 2),
+};

@@ -27,6 +27,8 @@ export class View {
   private W = 0;
   private H = 0;
   private sc = 1; // image px → display canvas px
+  private bs = 1; // image px → source bitmap px (the display bitmap may be pre-scaled)
+  private fitted = true;
   private dw = 0;
   private dh = 0;
   private z = 1;
@@ -63,8 +65,8 @@ export class View {
     new ResizeObserver(() => {
       this.cvOverlay.width = host.clientWidth;
       this.cvOverlay.height = host.clientHeight;
-      if (this.bitmap) this.fit();
-      this.onViewChange();
+      if (this.bitmap && this.fitted) this.fit();
+      else this.onViewChange();
     }).observe(host);
 
     host.addEventListener('pointerdown', this.onDown);
@@ -75,7 +77,9 @@ export class View {
   }
 
   setImage(bitmap: ImageBitmap, W: number, H: number): void {
+    if (this.bitmap && this.bitmap !== bitmap) this.bitmap.close(); // review finding 4
     this.bitmap = bitmap;
+    this.bs = bitmap.width / W;
     // before this the canvases are the 300x150 default and opaque black; CSS hides them
     this.host.classList.add('has-image');
     this.W = W;
@@ -106,9 +110,10 @@ export class View {
       const x1 = Math.max(x0, Math.min(r.x1, this.W));
       const y1 = Math.max(y0, Math.min(r.y1, this.H));
       if (x1 === x0 || y1 === y0) continue;
+      const b = this.bs;
       this.ctx.drawImage(
         this.bitmap,
-        x0, y0, x1 - x0, y1 - y0,
+        x0 * b, y0 * b, (x1 - x0) * b, (y1 - y0) * b,
         x0 * this.sc, y0 * this.sc, (x1 - x0) * this.sc, (y1 - y0) * this.sc,
       );
     }
@@ -151,7 +156,21 @@ export class View {
     return this.z * this.sc;
   }
 
-  private fit(): void {
+  /** Zoom in or out around the middle of the view. */
+  zoomBy(factor: number): void {
+    if (!this.bitmap) return;
+    this.zoomAt(this.host.clientWidth / 2, this.host.clientHeight / 2, factor);
+    this.apply();
+    this.onViewChange();
+  }
+
+  /** On-screen size relative to the photo's real pixels, in %. */
+  zoomPercent(): number {
+    return this.z * this.sc * 100;
+  }
+
+  fit(): void {
+    this.fitted = true;
     const hw = this.host.clientWidth;
     const hh = this.host.clientHeight;
     if (!this.dw || !hw || !hh) return;
@@ -172,6 +191,7 @@ export class View {
   }
 
   private zoomAt(px: number, py: number, factor: number): void {
+    this.fitted = false;
     const nz = Math.min(64, Math.max(0.02, this.z * factor));
     const k = nz / this.z;
     this.tx = px - (px - this.tx) * k;
@@ -182,8 +202,16 @@ export class View {
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     if (!this.bitmap) return;
-    const p = this.toHost(e.clientX, e.clientY);
-    this.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0022));
+    // trackpad two-finger scroll pans; pinch (ctrlKey) and mouse-wheel notches zoom
+    const notch = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+    if (!e.ctrlKey && !notch) {
+      this.fitted = false;
+      this.tx -= e.deltaX;
+      this.ty -= e.deltaY;
+    } else {
+      const p = this.toHost(e.clientX, e.clientY);
+      this.zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022)));
+    }
     this.apply();
     this.onViewChange();
   };
@@ -221,6 +249,7 @@ export class View {
 
   private onMove = (e: PointerEvent): void => {
     if (this.pan) {
+      this.fitted = false;
       this.tx += e.clientX - this.pan.x;
       this.ty += e.clientY - this.pan.y;
       this.pan = { x: e.clientX, y: e.clientY };
@@ -234,6 +263,7 @@ export class View {
     const p = this.pinchInfo();
     if (!p) return;
     if (this.pinchDist > 0 && p.dist > 0) this.zoomAt(p.mid.x, p.mid.y, p.dist / this.pinchDist);
+    this.fitted = false;
     this.tx += p.mid.x - this.pinchMid.x;
     this.ty += p.mid.y - this.pinchMid.y;
     this.pinchDist = p.dist;

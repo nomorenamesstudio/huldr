@@ -1,19 +1,19 @@
 import type { BrushRegion, RectRegion, Region } from '../types.ts';
 import { MCU } from '../types.ts';
+import type { RectLike } from './boxbar.ts';
 import { paintBlocks } from './brush.ts';
+import { BRUSH_DEFAULT, BRUSH_MAX, BRUSH_MIN, type DockTool } from './dock.ts';
 import { boxFromDrag, dragBox, hitTest, type Box, type Handle } from './rectEdit.ts';
 import type { View } from './view.ts';
 
-export type Tool = 'rect' | 'brush';
+export type Tool = DockTool; // 'eyes' edits boxes exactly like 'box'
 
-export const BRUSH_MIN = 8;
-export const BRUSH_MAX = 400;
-export const BRUSH_DEFAULT = 48;
-
-// Handle hit radius and drawn size in CSS px; coarse pointers (phones) get fat 16 px handles.
+// Handle hit radius / drawn size in CSS px; coarse pointers (phones) get fat handles.
 const coarsePointer = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
-const handlePx = (): number => (coarsePointer?.matches ? 16 : 8);
-const FILL_ALPHA = 0.3; // translucent accent for hidden blocks
+const handlePx = (): number => (coarsePointer?.matches ? 16 : 10);
+const BONE = '#eeece6';
+const INK = '#141416';
+const HALO = 'rgba(0,0,0,0.55)';
 
 /** Round a box outward to integer pixels: floor x/y, ceil the far edges. */
 export function roundBox(b: Box): Box {
@@ -22,6 +22,16 @@ export function roundBox(b: Box): Box {
   const x1 = Math.ceil(b.x + b.w);
   const y1 = Math.ceil(b.y + b.h);
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** CSS cursor for a hit-test result. */
+export function cursorFor(h: Handle | null, tool: Tool): string {
+  if (tool === 'paint' || tool === 'erase') return 'none';
+  if (h === null) return 'crosshair';
+  if (h === 'move') return 'move';
+  if (h === 'nw' || h === 'se') return 'nwse-resize';
+  if (h === 'ne' || h === 'sw') return 'nesw-resize';
+  return h === 'n' || h === 's' ? 'ns-resize' : 'ew-resize';
 }
 
 export type ToolsHooks = {
@@ -33,6 +43,7 @@ export type ToolsHooks = {
   H(): number;
   tool(): Tool;
   changed(final: boolean): void; // a region was added, removed or mutated
+  drawn(): void; // the overlay was redrawn (selection bar follows)
 };
 
 export type ToolsHandle = {
@@ -40,9 +51,8 @@ export type ToolsHandle = {
   deleteSelected(): void;
   rerollSelected(): void;
   setBrushSize(px: number): void;
-  brushSize(): number;
-  setEraser(on: boolean): void;
-  eraser(): boolean;
+  /** the selected region's bounds in host px, for the on-box bar; null when nothing is selected */
+  selectionRect(): RectLike | null;
 };
 
 type Pt = { x: number; y: number };
@@ -50,39 +60,31 @@ type Pt = { x: number; y: number };
 type Drag =
   | { kind: 'newRect'; pointerId: number; start: Pt; cur: Pt }
   | { kind: 'moveRect'; pointerId: number; region: RectRegion; handle: Handle; startBox: Box; start: Pt; moved: boolean }
-  | { kind: 'brush'; pointerId: number; region: BrushRegion; value: 0 | 1; last: Pt; created: boolean; startBlocks: Uint8Array };
+  | { kind: 'paint'; pointerId: number; region: BrushRegion; last: Pt; created: boolean; startBlocks: Uint8Array }
+  | { kind: 'erase'; pointerId: number; targets: BrushRegion[]; last: Pt; startBlocks: Uint8Array[] };
 
 const typing = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement &&
   (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 
-function readVar(name: string, fallback: string): string {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
-}
-
 /**
- * Tool routing on the view's pointer events (Pointer Events only, setPointerCapture).
- * Middle-mouse and two-finger gestures stay with the view; one finger / primary
- * button goes to the active tool. Draws region outlines + handles on view.overlay.
+ * Tool routing on the view's pointer events. Middle-mouse and two-finger
+ * gestures stay with the view; one finger / primary button goes to the tool.
  */
 export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   const canvas = view.overlay.canvas;
   const host = canvas.parentElement as HTMLElement;
 
-  const accent = readVar('--accent', '#5ef2e0');
-  const muted = readVar('--muted', '#8f8f99');
-
   let brushSize = BRUSH_DEFAULT;
-  let eraser = false;
   let drag: Drag | null = null;
+  let hover: Pt | null = null; // last pointer position over the photo (for the brush ring)
+  let hoverTouch = false;
   const activePointers = new Set<number>();
-
-  /* ---------- region helpers ---------- */
 
   const regions = (): Region[] => hooks.regions();
   const findRegion = (id: number | null): Region | null =>
     id === null ? null : regions().find((r) => r.id === id) ?? null;
+  const isBrushTool = (): boolean => hooks.tool() === 'paint' || hooks.tool() === 'erase';
 
   function removeRegion(r: Region): void {
     const list = regions();
@@ -116,35 +118,36 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     return r.blocks[row * r.cols + col] === 1;
   }
 
-  /* ---------- change notification ---------- */
-
   function notify(final: boolean): void {
     hooks.changed(final);
     draw();
   }
 
-  /* ---------- overlay drawing (screen space, 1 px lines) ---------- */
+  /* ---------- overlay drawing (screen space) ---------- */
 
-  function strokeRect(ctx: CanvasRenderingContext2D, b: Box, color: string, dashed: boolean): void {
+  function screenBox(b: Box): { x: number; y: number; w: number; h: number } {
     const a = view.toScreen(b.x, b.y);
     const z = view.toScreen(b.x + b.w, b.y + b.h);
+    return { x: Math.round(a.x) + 0.5, y: Math.round(a.y) + 0.5, w: Math.max(0, Math.round(z.x - a.x) - 1), h: Math.max(0, Math.round(z.y - a.y) - 1) };
+  }
+
+  function strokeBox(ctx: CanvasRenderingContext2D, b: Box, strong: boolean): void {
+    const s = screenBox(b);
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    if (dashed) ctx.setLineDash([4, 4]);
-    ctx.strokeRect(
-      Math.round(a.x) + 0.5,
-      Math.round(a.y) + 0.5,
-      Math.max(0, Math.round(z.x - a.x) - 1),
-      Math.max(0, Math.round(z.y - a.y) - 1),
-    );
+    ctx.lineWidth = strong ? 1.5 : 1;
+    ctx.strokeStyle = HALO;
+    ctx.setLineDash([]);
+    ctx.strokeRect(s.x - 1, s.y - 1, s.w + 2, s.h + 2);
+    ctx.strokeStyle = strong ? BONE : 'rgba(238,236,230,0.6)';
+    ctx.setLineDash(strong ? [5, 4] : [3, 4]);
+    ctx.strokeRect(s.x, s.y, s.w, s.h);
     ctx.restore();
   }
 
-  function fillBlocks(ctx: CanvasRenderingContext2D, r: BrushRegion): void {
+  function fillBlocks(ctx: CanvasRenderingContext2D, r: BrushRegion, strong: boolean): void {
     ctx.save();
-    ctx.fillStyle = accent;
-    ctx.globalAlpha = FILL_ALPHA;
+    ctx.fillStyle = BONE;
+    ctx.globalAlpha = strong ? 0.22 : 0.12;
     for (let row = 0; row < r.rows; row++) {
       for (let col = 0; col < r.cols; col++) {
         if (r.blocks[row * r.cols + col] !== 1) continue;
@@ -156,24 +159,37 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     ctx.restore();
   }
 
-  function handlePoints(b: Box): Pt[] {
-    const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
-    const xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
-    return [
-      { x: x0, y: y0 }, { x: xm, y: y0 }, { x: x1, y: y0 },
-      { x: x0, y: ym }, { x: x1, y: ym },
-      { x: x0, y: y1 }, { x: xm, y: y1 }, { x: x1, y: y1 },
-    ];
+  function drawHandles(ctx: CanvasRenderingContext2D, b: Box): void {
+    const d = handlePx();
+    ctx.save();
+    ctx.fillStyle = BONE;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    for (const [x, y] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+      const s = view.toScreen(x, y);
+      const px = Math.round(s.x) - d / 2;
+      const py = Math.round(s.y) - d / 2;
+      ctx.beginPath();
+      ctx.roundRect(px, py, d, d, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
-  function drawHandles(ctx: CanvasRenderingContext2D, b: Box): void {
+  function drawRing(ctx: CanvasRenderingContext2D, p: Pt): void {
+    const s = view.toScreen(p.x, p.y);
+    const r = Math.max(3, (brushSize / 2) * view.screenScale());
     ctx.save();
-    ctx.fillStyle = accent;
-    const d = handlePx();
-    for (const p of handlePoints(b)) {
-      const s = view.toScreen(p.x, p.y);
-      ctx.fillRect(Math.round(s.x) - d / 2, Math.round(s.y) - d / 2, d, d);
-    }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = HALO;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = BONE;
+    if (hooks.tool() === 'erase') ctx.setLineDash([4, 3]);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -181,32 +197,38 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     const ctx = view.overlay;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const selId = hooks.selected();
-    const list = regions();
-    for (const r of list) {
+    for (const r of regions()) {
       const selected = r.id === selId;
-      if (r.kind === 'brush') fillBlocks(ctx, r);
-      const bb = bboxOf(r);
-      if (bb) strokeRect(ctx, bb, selected ? accent : muted, false);
+      if (r.kind === 'brush') {
+        fillBlocks(ctx, r, selected);
+        continue;
+      }
+      strokeBox(ctx, { x: r.x, y: r.y, w: r.w, h: r.h }, selected);
     }
     if (drag?.kind === 'newRect') {
       const a = drag.start, b = drag.cur;
-      strokeRect(
-        ctx,
-        { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) },
-        accent,
-        true,
-      );
+      strokeBox(ctx, { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }, true);
     }
     const sel = findRegion(selId);
-    if (sel) {
-      const bb = bboxOf(sel);
-      if (bb) drawHandles(ctx, bb);
-    }
+    if (sel?.kind === 'rect' && !isBrushTool()) drawHandles(ctx, { x: sel.x, y: sel.y, w: sel.w, h: sel.h });
+    if (isBrushTool() && hover && (!hoverTouch || drag)) drawRing(ctx, hover);
+    hooks.drawn();
   }
 
-  /* ---------- rect tool ---------- */
+  function selectionRect(): RectLike | null {
+    if (drag) return null; // no bar while dragging
+    const sel = findRegion(hooks.selected());
+    const bb = sel ? bboxOf(sel) : null;
+    if (!bb) return null;
+    const a = view.toScreen(bb.x, bb.y);
+    const z = view.toScreen(bb.x + bb.w, bb.y + bb.h);
+    return { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y };
+  }
+
+  /* ---------- box tool ---------- */
 
   const boxOfRect = (r: RectRegion): Box => ({ x: r.x, y: r.y, w: r.w, h: r.h });
+  const handleR = (): number => handlePx() / view.screenScale();
 
   function applyMove(region: RectRegion, handle: Handle, startBox: Box, start: Pt, p: Pt): void {
     const nb = roundBox(dragBox(startBox, handle, p.x - start.x, p.y - start.y, hooks.W(), hooks.H()));
@@ -217,89 +239,85 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   }
 
   function startMoveRect(region: RectRegion, handle: Handle, p: Pt, pointerId: number): void {
-    drag = {
-      kind: 'moveRect',
-      pointerId,
-      region,
-      handle,
-      startBox: { x: region.x, y: region.y, w: region.w, h: region.h },
-      start: p,
-      moved: false,
-    };
+    drag = { kind: 'moveRect', pointerId, region, handle, startBox: boxOfRect(region), start: p, moved: false };
   }
 
-  function rectDown(p: Pt, pointerId: number): void {
-    const handleR = handlePx() / view.screenScale();
-    const list = regions();
+  /** What a press at p would grab: the selected box's handles first, then the topmost region. */
+  function hitAt(p: Pt): { region: Region; handle: Handle | null } | null {
     const sel = findRegion(hooks.selected());
-
-    // 1. handles on the selected rect win
     if (sel?.kind === 'rect') {
-      const h = hitTest(boxOfRect(sel), p, handleR);
-      if (h) {
-        startMoveRect(sel, h, p, pointerId);
-        return;
-      }
+      const h = hitTest(boxOfRect(sel), p, handleR());
+      if (h) return { region: sel, handle: h };
     }
-    // 2. topmost region under the point
+    const list = regions();
     for (let i = list.length - 1; i >= 0; i--) {
       const r = list[i];
-      const hit = r.kind === 'rect' ? hitTest(boxOfRect(r), p, handleR) !== null : hitBrush(r, p);
-      if (!hit) continue;
-      hooks.select(r.id);
       if (r.kind === 'rect') {
-        const h = hitTest(boxOfRect(r), p, handleR);
-        startMoveRect(r, h ?? 'move', p, pointerId);
-      }
+        const h = hitTest(boxOfRect(r), p, 0);
+        if (h) return { region: r, handle: 'move' };
+      } else if (hitBrush(r, p)) return { region: r, handle: null };
+    }
+    return null;
+  }
+
+  function boxDown(p: Pt, pointerId: number): void {
+    const hit = hitAt(p);
+    if (hit) {
+      hooks.select(hit.region.id);
+      if (hit.region.kind === 'rect') startMoveRect(hit.region, hit.handle ?? 'move', p, pointerId);
       return;
     }
-    // 3. a drawn handle/outline on the selected region keeps it selected (no-op)
-    const bb = sel ? bboxOf(sel) : null;
-    if (sel && bb && hitTest(bb, p, handleR) !== null) return;
-    // 4. empty space -> draft a new rect; click on empty deselects
     hooks.select(null);
     drag = { kind: 'newRect', pointerId, start: p, cur: p };
   }
 
-  /* ---------- brush tool ---------- */
+  /* ---------- paint / erase ---------- */
 
   const radius = (): number => brushSize / 2;
 
-  function paintAt(region: BrushRegion, p: Pt, value: 0 | 1): void {
-    paintBlocks(region.blocks, region.cols, region.rows, p.x, p.y, radius(), value);
-  }
-
-  /** paint a segment a..b with overlapping stamps so fast strokes leave no gaps */
-  function paintSegment(region: BrushRegion, a: Pt, b: Pt, value: 0 | 1): void {
+  /** stamp a..b with overlapping circles so fast strokes leave no gaps */
+  function stroke(region: BrushRegion, a: Pt, b: Pt, value: 0 | 1): void {
     const dist = Math.hypot(b.x - a.x, b.y - a.y);
     const step = Math.max(1, radius() * 0.5);
     const n = Math.max(1, Math.ceil(dist / step));
-    for (let i = 1; i <= n; i++) {
-      paintAt(region, { x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }, value);
+    for (let i = 0; i <= n; i++) {
+      paintBlocks(region.blocks, region.cols, region.rows, a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, radius(), value);
     }
   }
 
-  function brushDown(p: Pt, pointerId: number): void {
-    const value: 0 | 1 = eraser ? 0 : 1;
+  function paintDown(p: Pt, pointerId: number): void {
     const sel = findRegion(hooks.selected());
     let region: BrushRegion;
     let created = false;
     if (sel?.kind === 'brush') {
       region = sel;
-    } else if (value === 1) {
+    } else {
       const cols = Math.ceil(hooks.W() / MCU);
       const rows = Math.ceil(hooks.H() / MCU);
       region = { id: hooks.allocId(), kind: 'brush', blocks: new Uint8Array(cols * rows), cols, rows };
-      regions().push(region); // blocks allocated once per region
+      regions().push(region);
       created = true;
       hooks.select(region.id);
-    } else {
-      return; // eraser with no brush region selected has nothing to erase
     }
-    const startBlocks = region.blocks.slice();
-    drag = { kind: 'brush', pointerId, region, value, last: p, created, startBlocks };
-    paintAt(region, p, value);
+    drag = { kind: 'paint', pointerId, region, last: p, created, startBlocks: region.blocks.slice() };
+    stroke(region, p, p, 1);
     notify(false);
+  }
+
+  function eraseDown(p: Pt, pointerId: number): void {
+    // Erase works on every painted area; boxes are removed with their Delete button
+    const targets = regions().filter((r): r is BrushRegion => r.kind === 'brush');
+    drag = { kind: 'erase', pointerId, targets, last: p, startBlocks: targets.map((t) => t.blocks.slice()) };
+    for (const t of targets) stroke(t, p, p, 0);
+    notify(false);
+  }
+
+  function dropEmptyBrushes(list: BrushRegion[]): void {
+    for (const r of list) {
+      if (hasBlocks(r)) continue;
+      removeRegion(r);
+      if (hooks.selected() === r.id) hooks.select(null);
+    }
   }
 
   /* ---------- drag lifecycle ---------- */
@@ -309,21 +327,19 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     if (!d) return false;
     drag = null;
     if (d.kind === 'moveRect') {
-      d.region.x = d.startBox.x;
-      d.region.y = d.startBox.y;
-      d.region.w = d.startBox.w;
-      d.region.h = d.startBox.h;
+      Object.assign(d.region, d.startBox);
       notify(true);
-    } else if (d.kind === 'brush') {
+    } else if (d.kind === 'paint') {
       d.region.blocks.set(d.startBlocks);
       if (d.created) {
         removeRegion(d.region);
         if (hooks.selected() === d.region.id) hooks.select(null);
       }
       notify(true);
-    } else {
-      draw();
-    }
+    } else if (d.kind === 'erase') {
+      d.targets.forEach((t, i) => t.blocks.set(d.startBlocks[i]));
+      notify(true);
+    } else draw();
     return true;
   }
 
@@ -334,8 +350,6 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
       /* capture already lost */
     }
   }
-
-  /* ---------- keyboard ---------- */
 
   function deleteSelected(): void {
     const id = hooks.selected();
@@ -356,35 +370,44 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   }
 
   function onKey(e: KeyboardEvent): void {
+    if (typing(e.target)) return;
     if (e.key === 'Escape') {
-      cancelDrag();
-      hooks.select(null);
-      draw();
+      if (cancelDrag()) return;
+      if (hooks.selected() !== null) {
+        hooks.select(null);
+        draw();
+      }
       return;
     }
-    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-    if (typing(e.target) || hooks.selected() === null) return;
-    e.preventDefault();
-    deleteSelected();
+    if ((e.key === 'Delete' || e.key === 'Backspace') && hooks.selected() !== null) {
+      e.preventDefault();
+      deleteSelected();
+    }
   }
 
   /* ---------- pointer routing ---------- */
 
-  function onDown(e: PointerEvent): void {
-    if (e.button !== 0) return; // middle-mouse pan and right button stay with the view
-    if (hooks.W() === 0 || hooks.H() === 0) return;
+  function setCursor(p: Pt | null): void {
+    if (activePointers.size > 1) return;
+    const c = isBrushTool() ? 'none' : p ? cursorFor(hitAt(p)?.handle ?? (hitAt(p) ? 'move' : null), hooks.tool()) : 'crosshair';
+    host.style.cursor = c;
+  }
 
+  function onDown(e: PointerEvent): void {
+    if (e.button !== 0) return; // middle-mouse pan stays with the view
+    if (hooks.W() === 0 || hooks.H() === 0) return;
     activePointers.add(e.pointerId);
     if (activePointers.size >= 2) {
-      // two-finger gesture: hand it to the view (pinch/pan), abort any tool drag
-      cancelDrag();
+      cancelDrag(); // two fingers: pinch/pan belongs to the view
       return;
     }
-
     const p = view.toImage(e.clientX, e.clientY);
-    if (hooks.tool() === 'rect') rectDown(p, e.pointerId);
-    else brushDown(p, e.pointerId);
-
+    hover = p;
+    hoverTouch = e.pointerType === 'touch';
+    const t = hooks.tool();
+    if (t === 'paint') paintDown(p, e.pointerId);
+    else if (t === 'erase') eraseDown(p, e.pointerId);
+    else boxDown(p, e.pointerId);
     e.preventDefault();
     try {
       host.setPointerCapture(e.pointerId);
@@ -395,9 +418,14 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   }
 
   function onMove(e: PointerEvent): void {
-    if (!activePointers.has(e.pointerId) || !drag || drag.pointerId !== e.pointerId) return;
     const p = view.toImage(e.clientX, e.clientY);
-
+    hover = p;
+    hoverTouch = e.pointerType === 'touch';
+    if (!drag || drag.pointerId !== e.pointerId || !activePointers.has(e.pointerId)) {
+      setCursor(p);
+      if (isBrushTool()) draw();
+      return;
+    }
     if (drag.kind === 'newRect') {
       drag.cur = p;
       draw();
@@ -405,8 +433,12 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
       if (p.x !== drag.start.x || p.y !== drag.start.y) drag.moved = true;
       applyMove(drag.region, drag.handle, drag.startBox, drag.start, p);
       notify(false);
+    } else if (drag.kind === 'paint') {
+      stroke(drag.region, drag.last, p, 1);
+      drag.last = p;
+      notify(false);
     } else {
-      paintSegment(drag.region, drag.last, p, drag.value);
+      for (const t of drag.targets) stroke(t, drag.last, p, 0);
       drag.last = p;
       notify(false);
     }
@@ -419,6 +451,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     const p = view.toImage(e.clientX, e.clientY);
     const d = drag;
     drag = null;
+    if (e.pointerType === 'touch') hover = null; // the ring only shows while a finger is down
 
     if (d.kind === 'newRect') {
       const b = boxFromDrag(d.start, p, hooks.W(), hooks.H());
@@ -430,27 +463,21 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
         notify(true);
         return;
       }
+      draw();
     } else if (d.kind === 'moveRect') {
       applyMove(d.region, d.handle, d.startBox, d.start, p);
-      const changed =
-        d.moved ||
-        d.region.x !== d.startBox.x ||
-        d.region.y !== d.startBox.y ||
-        d.region.w !== d.startBox.w ||
-        d.region.h !== d.startBox.h;
-      if (changed) notify(true);
+      const s = d.startBox;
+      if (d.moved || d.region.x !== s.x || d.region.y !== s.y || d.region.w !== s.w || d.region.h !== s.h) notify(true);
       else draw();
-      return;
-    } else {
-      paintSegment(d.region, d.last, p, d.value);
-      if (!hasBlocks(d.region)) {
-        removeRegion(d.region);
-        if (hooks.selected() === d.region.id) hooks.select(null);
-      }
+    } else if (d.kind === 'paint') {
+      stroke(d.region, d.last, p, 1);
+      dropEmptyBrushes([d.region]);
       notify(true);
-      return;
+    } else {
+      for (const t of d.targets) stroke(t, d.last, p, 0);
+      dropEmptyBrushes(d.targets);
+      notify(true);
     }
-    draw();
   }
 
   function onCancel(e: PointerEvent): void {
@@ -459,10 +486,17 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     if (drag?.pointerId === e.pointerId) cancelDrag();
   }
 
+  function onLeave(): void {
+    if (drag) return;
+    hover = null;
+    if (isBrushTool()) draw();
+  }
+
   host.addEventListener('pointerdown', onDown);
   host.addEventListener('pointermove', onMove);
   host.addEventListener('pointerup', onUp);
   host.addEventListener('pointercancel', onCancel);
+  host.addEventListener('pointerleave', onLeave);
   window.addEventListener('keydown', onKey);
 
   return {
@@ -472,10 +506,6 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     setBrushSize(px: number): void {
       brushSize = Math.min(BRUSH_MAX, Math.max(BRUSH_MIN, px));
     },
-    brushSize: () => brushSize,
-    setEraser(on: boolean): void {
-      eraser = on;
-    },
-    eraser: () => eraser,
+    selectionRect,
   };
 }

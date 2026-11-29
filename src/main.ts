@@ -1,167 +1,161 @@
 import './style.css';
 import type { Rect } from './img.ts';
 import type { FromWorker } from './protocol.ts';
-import { loadImage } from './image/load.ts';
 import { detectAvailable, detectEyes, scaleBoxes } from './detect/faces.ts';
+import { EXAMPLES } from './examples.ts';
 import { registerSW } from './sw-register.ts';
 import { DEFAULTS, type Region, type Settings } from './types.ts';
-import { mountAutoDetect, mountControls, mountRegionPanel, mountToolbar, type AutoDetectHandle, type ToolbarHandle } from './ui/controls.ts';
+import { mountBoxBar } from './ui/boxbar.ts';
+import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
+import { ICON } from './ui/icons.ts';
+import { mountLook } from './ui/look.ts';
+import { mountSave } from './ui/save.ts';
+import { mountTips } from './ui/tips.ts';
 import { showToast } from './ui/toast.ts';
-import { mountTools, type Tool, type ToolsHandle } from './ui/tools.ts';
-import { View } from './ui/view.ts';
+import { mountTools } from './ui/tools.ts';
+import { MAX_DISPLAY_PIXELS, View } from './ui/view.ts';
+import { mountZoom } from './ui/zoom.ts';
 
 document.getElementById('file-guard')?.remove();
+registerSW();
 
-registerSW(); // once at startup
-
-type AppState = {
-  name: string;
-  W: number;
-  H: number;
-  regions: Region[];
-  nextId: number;
-  settings: Settings;
-  quality: number;
-  tool: Tool;
-  selected: number | null;
-};
-
-const state: AppState = {
+const state = {
   name: '',
   W: 0,
   H: 0,
-  regions: [],
+  regions: [] as Region[],
   nextId: 1,
-  settings: { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) },
-  quality: 92,
-  tool: 'rect',
-  selected: null,
+  settings: { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) } as Settings,
+  tool: 'box' as DockTool,
+  selected: null as number | null,
 };
+
+const desktop = matchMedia('(min-width: 900px)');
+
+/* ---------- markup ---------- */
 
 const app = document.getElementById('app')!;
 app.innerHTML = `
-  <main id="stage">
-    <div id="viewhost"></div>
-    <button type="button" id="empty" aria-label="Open an image file">
-      <span class="empty-box">
-        <strong class="empty-desktop">Drop a photo, paste one, or pick a file</strong>
-        <strong class="empty-touch">Choose a photo</strong>
-        <span>Nothing leaves your device.</span>
-      </span>
-    </button>
-  </main>
-  <aside id="panel">
-    <button type="button" id="sheet-handle" aria-expanded="false" aria-controls="panel-body" aria-label="Toggle controls">
-      <span class="grip" aria-hidden="true"></span>
-    </button>
-    <div id="sheet-bar">
-      <div id="toolbar"></div>
-      <div id="detect-slot"></div>
-      <div id="export-row">
-        <button type="button" id="export-btn" disabled>Export JPEG</button>
-        <span id="export-note" hidden>metadata stripped ✓</span>
+  <section class="empty" id="empty">
+    <h1 class="mark" data-t="huldr">huldr</h1>
+    <p class="lede">Hide eyes and faces in a photo with a glitch, not a black bar.</p>
+    <div class="empty-actions">
+      <button type="button" class="btn primary big" id="choose">Choose a photo</button>
+      <button type="button" class="btn ghost big" id="example">Try an example</button>
+    </div>
+    <p class="fine">Your photo never leaves this device.<span class="drop-hint"> You can also drop or paste one here.</span></p>
+  </section>
+  <section class="editor" id="editor" hidden>
+    <header class="top">
+      <span class="mark" data-t="huldr" aria-label="huldr">huldr</span>
+      <div class="top-r">
+        <button type="button" class="btn ghost" id="original" aria-label="Hold to see the original">${ICON.eye}<span>Original</span></button>
+        <button type="button" class="btn primary" id="save">${ICON.save}<span>Save</span></button>
       </div>
-    </div>
-    <div id="region-chips" hidden>
-      <button type="button" id="chip-delete">Delete</button>
-      <button type="button" id="chip-reroll">Re-roll</button>
-    </div>
-    <div id="panel-body">
-      <h1>huldr</h1>
-      <button type="button" id="open-btn">Open image…</button>
-      <section id="autodetect" aria-label="Auto-detect options"></section>
-      <div id="controls"></div>
-      <section id="region-panel" hidden aria-label="Selected region"></section>
-      <button type="button" id="compare-btn" disabled>Hold to compare</button>
-    </div>
-  </aside>
-  <input type="file" id="file-input" accept="image/*" hidden>
-`;
+    </header>
+    <div class="stage" id="stage"></div>
+  </section>
+  <input type="file" id="file" accept="image/*" hidden>`;
 
-const $ = (id: string): HTMLElement => document.getElementById(id)!;
+const $ = (id: string) => document.getElementById(id)!;
+const empty = $('empty');
+const editor = $('editor');
 const stage = $('stage');
-const emptyBtn = $('empty') as HTMLButtonElement;
-const openBtn = $('open-btn') as HTMLButtonElement;
-const compareBtn = $('compare-btn') as HTMLButtonElement;
-const exportBtn = $('export-btn') as HTMLButtonElement;
-const exportNote = $('export-note');
-const fileInput = $('file-input') as HTMLInputElement;
+const fileInput = $('file') as HTMLInputElement;
+const exampleBtn = $('example') as HTMLButtonElement;
+exampleBtn.hidden = EXAMPLES.length === 0;
 
-const view = new View($('viewhost'));
-const controls = mountControls($('controls'), state.settings, onControlsChange, (q) => {
-  state.quality = q;
+/* ---------- view, tools, chrome ---------- */
+
+const view = new View(stage);
+const boxbar = mountBoxBar(stage, {
+  onReroll: () => tools.rerollSelected(),
+  onDelete: () => tools.deleteSelected(),
 });
+const zoom = mountZoom(stage, view);
 
-const regionPanel = $('region-panel');
-
-let tools!: ToolsHandle;
-let toolbar!: ToolbarHandle;
-let autoDetect!: AutoDetectHandle;
-
-tools = mountTools(view, {
+const tools = mountTools(view, {
   regions: () => state.regions,
   selected: () => state.selected,
   select: (id) => {
     state.selected = id;
-    updateRegionPanel();
   },
   allocId: () => state.nextId++,
   W: () => state.W,
   H: () => state.H,
   tool: () => state.tool,
-  changed: (final) => {
-    requestRender(final);
-    updateRegionPanel();
+  changed: (final) => requestRender(final),
+  drawn: () => boxbar.show(state.tool === 'paint' || state.tool === 'erase' ? null : tools.selectionRect()),
+});
+view.onViewChange = () => {
+  tools.draw();
+  zoom.sync();
+  tips.reflow();
+};
+
+const dock = mountDock(editor, {
+  onTool: (t) => setTool(t),
+  onLook: () => look.toggle(),
+  onBrushSize: (px) => {
+    tools.setBrushSize(px);
+    tools.draw();
+  },
+  onEyesOptions: (o) => void runDetect(o, true),
+  onResize: () => tips.reflow(),
+});
+
+const look = mountLook(editor, state.settings, {
+  onChange: (final) => requestRender(final),
+  onShuffleAll: () => {
+    for (const r of state.regions) delete r.seed; // "all" means the re-rolled boxes too
+    requestRender(true);
+  },
+  onOpenChange: (open) => {
+    editor.classList.toggle('look-open', open);
+    tips.reflow();
   },
 });
-view.onViewChange = () => tools.draw();
 
-toolbar = mountToolbar($('toolbar'), {
-  tool: state.tool,
-  onTool: (t) => setTool(t),
-  onBrushSize: (px) => tools.setBrushSize(px),
-  onEraser: (on) => tools.setEraser(on),
+const save = mountSave(editor, {
+  requestExport,
+  fileName: () => `${state.name.replace(/\.[^.]+$/, '') || 'photo'}_huldr.jpg`,
+  size: () => ({ W: state.W, H: state.H }),
+  onSaved: () => showToast('Saved'),
+  onError: (msg) => showToast(msg),
 });
 
-mountRegionPanel(regionPanel, {
-  onDelete: () => tools.deleteSelected(),
-  onReroll: () => tools.rerollSelected(),
-});
+const tips = mountTips(editor, [
+  { text: 'Drag on the photo to cover something. Drag inside a box to move it.', target: () => stage, prefer: 'below', anchor: 'center' },
+  { text: 'Find eyes covers every face it finds. Each box stays editable.', target: () => dock.button('eyes'), prefer: 'above' },
+  { text: 'Look changes the style. The covered area is erased no matter what you pick.', target: () => dock.button('look'), prefer: 'above' },
+]);
 
-// mobile floating Delete/Re-roll, reachable with the sheet collapsed (CSS shows them under 720px)
-const regionChips = $('region-chips');
-$('chip-delete').addEventListener('click', () => tools.deleteSelected());
-$('chip-reroll').addEventListener('click', () => tools.rerollSelected());
-
-autoDetect = mountAutoDetect($('detect-slot'), $('autodetect'), { onDetect: () => void runDetect() });
-
-function setTool(t: Tool): void {
+function setTool(t: DockTool): void {
+  const was = state.tool;
   state.tool = t;
-  toolbar.setTool(t);
+  dock.setTool(t);
   tools.draw();
+  if (t === 'eyes' && was !== 'eyes') void runDetect(dock.eyesOptions(), false);
 }
+dock.setTool('box');
 
-function updateRegionPanel(): void {
-  const has = state.selected !== null && state.regions.some((r) => r.id === state.selected);
-  regionPanel.hidden = !has;
-  regionChips.hidden = !has;
-  document.body.classList.toggle('has-selected', has); // lifts the toast above the chips
-}
+/* ---------- worker ---------- */
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-
-// job correlates render/export requests; results whose job isn't the latest are dropped.
 let job = 0;
+let lastRenderJob = 0;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let dirty: Rect[] = [];
-let loadSeq = 0;
+let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error): void } | null = null;
+let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
 function postRender(): void {
   job++;
+  lastRenderJob = job;
   worker.postMessage({ type: 'render', job, regions: state.regions, settings: state.settings });
 }
 
-/** final=true renders now; otherwise debounced 150 ms (the worker is FIFO, so late debounce wins). */
+/** final=true renders now; otherwise debounced 150 ms. */
 function requestRender(final: boolean): void {
   if (!state.W) return;
   clearTimeout(renderTimer);
@@ -169,161 +163,191 @@ function requestRender(final: boolean): void {
   else renderTimer = setTimeout(postRender, 150);
 }
 
-function onControlsChange(s: Settings, final: boolean): void {
-  requestRender(final);
+/** Render the current state and encode it; the worker refuses if that render failed. */
+function requestExport(quality: number): Promise<Uint8Array> {
+  clearTimeout(renderTimer);
+  postRender();
+  const renderJob = lastRenderJob;
+  job++;
+  pendingExport?.reject(new Error('superseded'));
+  return new Promise((resolve, reject) => {
+    pendingExport = { job, resolve, reject };
+    worker.postMessage({ type: 'export', job, renderJob, quality });
+  });
 }
 
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
-  if (m.type === 'rendered') {
-    if (m.job !== job) return; // a newer render is already posted
+  if (m.type === 'loaded') {
+    pendingLoad?.resolve(m);
+    pendingLoad = null;
+  } else if (m.type === 'rendered') {
+    if (m.job !== lastRenderJob) return; // a newer render is already posted
     view.patch(m.crops, dirty);
     dirty = m.crops.map((c) => c.rect);
   } else if (m.type === 'exported') {
-    download(m.jpeg);
+    if (pendingExport?.job === m.job) pendingExport.resolve(m.jpeg);
+    pendingExport = null;
   } else if (m.type === 'error') {
-    showToast(m.message);
+    if (m.job === -1 && pendingLoad) {
+      pendingLoad.reject(new Error(m.message));
+      pendingLoad = null;
+    } else if (pendingExport?.job === m.job) {
+      pendingExport.reject(new Error(m.message));
+      pendingExport = null;
+    } else showToast(m.message);
   }
 };
 worker.onerror = (e) => showToast(`Worker error: ${e.message}`);
 
-function download(jpeg: Uint8Array): void {
-  const blob = new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${state.name.replace(/\.[^.]+$/, '') || 'image'}_huldr.jpg`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  exportNote.hidden = false;
-}
+/* ---------- loading ---------- */
+
+let loadSeq = 0;
+let detectOk: boolean | null = null;
+let currentFile: Blob | null = null;
 
 async function loadFile(file: File): Promise<void> {
   const seq = ++loadSeq;
-  let img;
+  let dims: { width: number; height: number };
   try {
-    img = await loadImage(file);
+    // full-resolution decode happens in the worker
+    dims = await new Promise((resolve, reject) => {
+      pendingLoad?.reject(new Error('superseded'));
+      pendingLoad = { resolve, reject };
+      worker.postMessage({ type: 'loadFile', file });
+    });
   } catch (err) {
-    if (seq === loadSeq) showToast(err instanceof Error ? err.message : "Couldn't read this image.");
+    if (seq === loadSeq && !(err instanceof Error && err.message === 'superseded'))
+      showToast(err instanceof Error ? err.message : 'Couldn’t read this image.');
     return;
   }
-  if (seq !== loadSeq) return; // a newer drop/pick superseded this decode
-
-  // Display bitmap from the already-decoded pixels (the file is decoded exactly once,
-  // in loadImage); awaited before the buffer is transferred to the worker.
+  if (seq !== loadSeq) return;
+  const { width: W, height: H } = dims;
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(
-      new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.width, img.height),
-    );
+    const sc = Math.min(1, Math.sqrt(MAX_DISPLAY_PIXELS / (W * H)));
+    bitmap = await createImageBitmap(file, {
+      imageOrientation: 'from-image',
+      resizeWidth: Math.max(1, Math.round(W * sc)),
+      resizeHeight: Math.max(1, Math.round(H * sc)),
+      resizeQuality: 'high',
+    });
   } catch {
-    if (seq === loadSeq) showToast("Couldn't read this image.");
+    if (seq === loadSeq) showToast('Couldn’t read this image.');
     return;
   }
-
+  if (seq !== loadSeq) {
+    bitmap.close();
+    return;
+  }
+  currentFile = file;
   state.name = file.name;
-  state.W = img.width;
-  state.H = img.height;
-  state.regions = []; // new image -> clear regions + selection
+  state.W = W;
+  state.H = H;
+  state.regions = [];
   state.nextId = 1;
   state.selected = null;
-  updateRegionPanel();
   dirty = [];
   clearTimeout(renderTimer);
-  job++; // drop any in-flight render of the previous image
-  sourceBitmap = bitmap;
-  view.setImage(bitmap, img.width, img.height);
-  controls.setImage(img.width, img.height); // re-resolves Auto block size for this image
-  worker.postMessage({ type: 'load', image: img }, [img.data.buffer]);
-  emptyBtn.hidden = true;
-  compareBtn.disabled = false;
-  exportBtn.disabled = false;
-  exportNote.hidden = true;
-  tools.draw();
-  refreshDetectAvailable(seq);
+  job++;
+  lastRenderJob = job; // drop any in-flight render of the previous photo
+  empty.hidden = true;
+  editor.hidden = false;
+  view.setImage(bitmap, W, H);
+  view.fit();
+  look.setImage(W, H);
+  if (desktop.matches && !look.isOpen()) look.open();
+  setTool('box');
+  requestRender(true);
+  if (detectOk === null) {
+    dock.setEyesAvailable(null);
+    detectAvailable().then(
+      (ok) => {
+        detectOk = ok;
+        dock.setEyesAvailable(ok);
+      },
+      () => {
+        detectOk = false;
+        dock.setEyesAvailable(false);
+      },
+    );
+  }
+  requestAnimationFrame(() => tips.start());
 }
 
-/* ---- auto-detect eyes (main thread; downscaled 1024px-long-side bitmap) ---- */
+/* ---------- find eyes ---------- */
 
-let sourceBitmap: ImageBitmap | null = null;
-let detectAvailableCached = false;
-
-function refreshDetectAvailable(seq: number): void {
-  autoDetect.setBusy(true); // disabled while the check runs; the label stays honest
-  detectAvailable().then(
-    (ok) => {
-      if (seq !== loadSeq) return; // a newer image superseded this check
-      detectAvailableCached = ok;
-      autoDetect.setAvailable(ok);
-      autoDetect.setBusy(false);
-    },
-    () => {
-      if (seq !== loadSeq) return;
-      detectAvailableCached = false;
-      autoDetect.setAvailable(false);
-      autoDetect.setBusy(false);
-    },
-  );
-}
-
-async function runDetect(): Promise<void> {
-  if (!sourceBitmap || !state.W || !state.H || !detectAvailableCached) return;
-  const W = state.W;
-  const H = state.H;
-  const mode = autoDetect.mode();
-  const brows = autoDetect.brows();
-  autoDetect.setBusy(true);
+let detecting = false;
+async function runDetect(o: EyesOptions, replace: boolean): Promise<void> {
+  if (!currentFile || !state.W || detecting) return;
+  if (detectOk === false) {
+    showToast('Face finding isn’t available here. Draw a box instead.');
+    setTool('box');
+    return;
+  }
+  detecting = true;
+  dock.setEyesBusy(true);
+  const { W, H } = state;
   try {
     const scale = Math.min(1, 1024 / Math.max(W, H)); // long side 1024, never upscale
-    const resizeWidth = Math.max(1, Math.round(W * scale));
-    const resizeHeight = Math.max(1, Math.round(H * scale));
-    const small = await createImageBitmap(sourceBitmap, { resizeWidth, resizeHeight });
-    const bitmapW = small.width; // read before close()
+    const small = await createImageBitmap(currentFile, {
+      imageOrientation: 'from-image',
+      resizeWidth: Math.max(1, Math.round(W * scale)),
+      resizeHeight: Math.max(1, Math.round(H * scale)),
+    });
+    const bw = small.width;
     let boxes;
     try {
-      boxes = await detectEyes(small, mode, brows);
+      boxes = await detectEyes(small, o.mode, o.brows);
     } finally {
       small.close();
     }
-    const scaled = scaleBoxes(boxes, W / bitmapW, W, H).filter((b) => b.w > 0 && b.h > 0);
-    if (scaled.length === 0) {
+    const found = scaleBoxes(boxes, W / bw, W, H).filter((b) => b.w > 0 && b.h > 0);
+    if (replace || found.length) state.regions = state.regions.filter((r) => !(r.kind === 'rect' && r.auto));
+    if (state.selected !== null && !state.regions.some((r) => r.id === state.selected)) state.selected = null;
+    if (found.length === 0) {
       showToast('No faces found. Draw a box instead.');
-      setTool('rect');
-      return;
+      setTool('box');
     }
-    for (const b of scaled) {
-      state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h });
-    }
+    for (const b of found) state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, auto: true });
     requestRender(true);
     tools.draw();
-    updateRegionPanel();
   } catch (err) {
-    showToast(err instanceof Error ? err.message : 'Auto-detect failed.');
+    showToast(err instanceof Error ? err.message : 'Finding faces failed.');
   } finally {
-    autoDetect.setBusy(false);
+    detecting = false;
+    dock.setEyesBusy(false);
   }
 }
 
-// Load: file picker, drop, paste
-openBtn.addEventListener('click', () => fileInput.click());
-emptyBtn.addEventListener('click', () => fileInput.click());
+/* ---------- inputs ---------- */
+
+$('choose').addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
   const f = fileInput.files?.[0];
   fileInput.value = '';
   if (f) void loadFile(f);
 });
+exampleBtn.addEventListener('click', async () => {
+  const name = EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)];
+  try {
+    const res = await fetch(`./examples/${name}`);
+    if (!res.ok) throw new Error();
+    await loadFile(new File([await res.blob()], name, { type: 'image/jpeg' }));
+  } catch {
+    showToast('Couldn’t load the example.');
+  }
+});
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
-  stage.classList.add('drag');
+  document.body.classList.add('dragging');
 });
 window.addEventListener('dragleave', (e) => {
-  if (!e.relatedTarget) stage.classList.remove('drag');
+  if (!e.relatedTarget) document.body.classList.remove('dragging');
 });
 window.addEventListener('drop', (e) => {
   e.preventDefault();
-  stage.classList.remove('drag');
+  document.body.classList.remove('dragging');
   const f = e.dataTransfer?.files?.[0];
   if (f) void loadFile(f);
 });
@@ -332,91 +356,27 @@ window.addEventListener('paste', (e) => {
   if (f) void loadFile(f);
 });
 
-// Compare: hold the button, or hold Space (ignored while typing in a control)
-const compareDown = () => {
-  if (state.W) view.showOriginal(true);
+$('save').addEventListener('click', () => save.open());
+
+// Original: press and hold the button, or hold Space
+const original = $('original');
+const compare = (on: boolean): void => {
+  if (state.W) view.showOriginal(on);
+  original.classList.toggle('held', on);
 };
-const compareUp = () => view.showOriginal(false);
-compareBtn.addEventListener('pointerdown', (e) => {
+original.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  compareDown();
+  compare(true);
 });
-for (const type of ['pointerup', 'pointerleave', 'pointercancel'] as const) {
-  compareBtn.addEventListener(type, compareUp);
-}
+for (const t of ['pointerup', 'pointerleave', 'pointercancel'] as const) original.addEventListener(t, () => compare(false));
+original.addEventListener('contextmenu', (e) => e.preventDefault());
 const typing = (t: EventTarget | null): boolean =>
-  t instanceof HTMLElement &&
-  (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+  t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || typing(e.target)) return;
-  e.preventDefault(); // no page scroll, no accidental button activation
-  compareDown();
+  if (e.code !== 'Space' || e.repeat || typing(e.target) || editor.hidden) return;
+  e.preventDefault();
+  compare(true);
 });
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') compareUp();
-});
-
-/* ---- mobile bottom sheet: tap the handle to toggle, drag it to swipe ---- */
-
-const panel = $('panel');
-const sheetHandle = $('sheet-handle');
-let sheetOpen = false;
-let sheetDrag = false;
-let swipeY = 0;
-let swiped = false;
-
-function setSheet(open: boolean): void {
-  sheetOpen = open;
-  document.body.classList.toggle('sheet-open', open);
-  sheetHandle.setAttribute('aria-expanded', String(open));
-}
-
-// toasts float above whatever the sheet currently covers (mobile CSS reads this)
-new ResizeObserver(() => {
-  document.body.style.setProperty('--sheet-h', `${panel.getBoundingClientRect().height}px`);
-}).observe(panel);
-
-// the mobile bar's Export button is short; the full text stays as aria-label
-const narrowMQ = matchMedia('(max-width: 719.5px)');
-const syncExportLabel = (): void => {
-  exportBtn.textContent = narrowMQ.matches ? 'Export' : 'Export JPEG';
-  exportBtn.setAttribute('aria-label', 'Export JPEG');
-};
-syncExportLabel();
-narrowMQ.addEventListener('change', syncExportLabel);
-
-sheetHandle.addEventListener('pointerdown', (e) => {
-  sheetDrag = true;
-  swipeY = e.clientY;
-  swiped = false;
-  sheetHandle.setPointerCapture(e.pointerId);
-});
-sheetHandle.addEventListener('pointermove', (e) => {
-  if (!sheetDrag) return; // hover moves (mouse) never toggle
-  const dy = e.clientY - swipeY;
-  if (Math.abs(dy) < 24) return;
-  setSheet(dy < 0);
-  swiped = true;
-  swipeY = e.clientY; // allows reversing within one gesture
-});
-for (const type of ['pointerup', 'pointercancel'] as const) {
-  sheetHandle.addEventListener(type, () => {
-    sheetDrag = false;
-  });
-}
-sheetHandle.addEventListener('click', () => {
-  if (swiped) {
-    swiped = false;
-    return; // the swipe already acted; swallow the trailing click
-  }
-  setSheet(!sheetOpen);
-});
-
-// Export: flush any debounced render first (the worker handles messages in order),
-// so the file always matches the current settings.
-exportBtn.addEventListener('click', () => {
-  if (!state.W) return;
-  clearTimeout(renderTimer);
-  postRender();
-  worker.postMessage({ type: 'export', job, renderJob: job, quality: state.quality });
+  if (e.code === 'Space') compare(false);
 });

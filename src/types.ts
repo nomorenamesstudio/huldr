@@ -3,7 +3,7 @@ import type { Rect } from './img.ts';
 /** UI grid block size in image px; the engine's block size is B = MCU * scale (spec §5.9). */
 export const MCU = 16;
 
-export type RectRegion = { id: number; kind: 'rect'; x: number; y: number; w: number; h: number; seed?: number };
+export type RectRegion = { id: number; kind: 'rect'; x: number; y: number; w: number; h: number; seed?: number; auto?: boolean }; // auto: made by Find eyes
 export type BrushRegion = { id: number; kind: 'brush'; blocks: Uint8Array; cols: number; rows: number; seed?: number };
 // blocks: one byte per 16 px image block, cols = ceil(W/16), rows = ceil(H/16); 1 = hidden
 export type Region = RectRegion | BrushRegion;

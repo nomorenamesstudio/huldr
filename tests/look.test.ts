@@ -1,20 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { clampSetting, CONTROL_SPECS, resolveScale, type ControlSpec } from '../src/ui/controls.ts';
+import { clampSetting, SLIDERS, resolveScale, type SliderSpec } from '../src/ui/look.ts';
 import { DEFAULTS } from '../src/types.ts';
 
-const byKey = (key: ControlSpec['key']): ControlSpec => {
-  const s = CONTROL_SPECS.find((c) => c.key === key);
+const QUALITY_SPEC = { min: 70, max: 100, step: 1, default: 92 };
+const byKey = (key: SliderSpec['key'] | 'quality'): Pick<SliderSpec, 'min' | 'max' | 'step' | 'default'> => {
+  if (key === 'quality') return QUALITY_SPEC;
+  const s = SLIDERS.find((c) => c.key === key);
   if (!s) throw new Error(`missing spec ${key}`);
   return s;
 };
 
-describe('CONTROL_SPECS', () => {
-  it("has the four rows with the brief's ranges and defaults", () => {
-    expect(CONTROL_SPECS.map((s) => s.key)).toEqual(['intensity', 'bleed', 'jag', 'quality']);
-    expect(byKey('intensity')).toMatchObject({ label: 'Intensity', min: 0.1, max: 1, step: 0.05, default: 0.7 });
-    expect(byKey('bleed')).toMatchObject({ label: 'Bleed', min: 0, max: 2, step: 0.1, default: 1.0 });
-    expect(byKey('jag')).toMatchObject({ label: 'Jag', min: 0, max: 5, step: 1, default: 2 });
-    expect(byKey('quality')).toMatchObject({ label: 'Export quality', min: 70, max: 100, step: 1, default: 92 });
+describe('SLIDERS', () => {
+  it('has the three Look sliders with the brief ranges and plain labels', () => {
+    expect(SLIDERS.map((s) => [s.key, s.label])).toEqual([['intensity', 'Glitch'], ['bleed', 'Spill'], ['jag', 'Ragged edge']]);
+    expect(byKey('intensity')).toMatchObject({ min: 0.1, max: 1, step: 0.05, default: 0.7 });
+    expect(byKey('bleed')).toMatchObject({ min: 0, max: 2, step: 0.1, default: 1.0 });
+    expect(byKey('jag')).toMatchObject({ min: 0, max: 5, step: 1, default: 2 });
   });
 
   it('DEFAULTS values sit on each spec grid', () => {

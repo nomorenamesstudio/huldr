@@ -18,11 +18,11 @@ That’s a testable claim, not a promise. The [detail-independence test](docs/AR
 
 <!-- screenshot: tool row and controls with a half-painted brush region -->
 
-1. **Load** a photo: drag it in, paste it or pick a file. JPEG, PNG and WebP.
-2. **Select** what to hide: a rectangle, a painted brush mask or auto-detect eyes (one box per face covering both eyes, up to 10 faces; the boxes arrive as normal rectangles you can move and resize).
-3. **Tune** the look: intensity, bleed, jag (edge wander), block size (16–64 px, Auto picks by photo size), colour (auto, colour or mono) and seed. Same seed and settings give the same result; re-roll one region or all of them.
-4. **Compare**: hold the button or `Space` to see the original underneath.
-5. **Export**: you get `<name>_huldr.jpg` at your chosen quality, with the metadata stripped.
+1. **Load** a photo: tap Choose a photo, drop it in or paste it. JPEG, PNG and WebP. No photo handy? Try an example.
+2. **Cover** what to hide with the tools at the bottom: **Box** (drag a rectangle), **Paint** and **Erase** (brush, with a size slider), or **Find eyes** (one tap, one box per face; pick Both eyes or Each eye, and whether to include eyebrows). Tap a box for **New glitch** or **Delete**.
+3. **Look** changes the style: Glitch, Spill, Ragged edge, Block size (Auto picks by photo size), Colour (Auto, Colour or Mono), Shuffle pixels and Variation.
+4. **Original**: press and hold it, or hold `Space`, to see the photo underneath.
+5. **Save**: phones get the share sheet (Save to Photos), Chrome on a computer asks where to save, other browsers download `<name>_huldr.jpg`. Metadata is stripped.
 
 One thing you can’t tune: the erase. No slider can weaken it, on purpose. Everything you adjust changes the costume, never the censor.
 

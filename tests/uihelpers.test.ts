@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+import { placeBar } from '../src/ui/boxbar.ts';
+import { tipPosition } from '../src/ui/tips.ts';
+import { QUALITY, runSave, saveLabel, saveMethod } from '../src/ui/save.ts';
+import { blockLabel, spillLabel } from '../src/ui/look.ts';
+import { drawerFor } from '../src/ui/dock.ts';
+
+const area = { x: 0, y: 0, w: 400, h: 600 };
+
+describe('placeBar', () => {
+  it('centres above the box by default', () => {
+    expect(placeBar({ x: 100, y: 200, w: 200, h: 50 }, { w: 180, h: 42 }, area)).toEqual({ x: 110, y: 146, below: false });
+  });
+  it('flips below when there is no room above', () => {
+    expect(placeBar({ x: 100, y: 20, w: 200, h: 50 }, { w: 180, h: 42 }, area)).toEqual({ x: 110, y: 82, below: true });
+  });
+  it('clamps to the area edges with an 8 px margin', () => {
+    expect(placeBar({ x: -50, y: 200, w: 60, h: 50 }, { w: 180, h: 42 }, area).x).toBe(8);
+    expect(placeBar({ x: 380, y: 200, w: 60, h: 50 }, { w: 180, h: 42 }, area).x).toBe(400 - 180 - 8);
+  });
+});
+
+describe('tipPosition', () => {
+  const tip = { w: 280, h: 90 };
+  it('sits above the target when it fits, arrow over the target centre', () => {
+    const p = tipPosition({ x: 250, y: 500, w: 60, h: 50 }, area, tip, 'above');
+    expect(p.side).toBe('above');
+    expect(p.y).toBe(500 - 90 - 14);
+    expect(p.x).toBe(400 - 280 - 8);
+    expect(p.arrowX).toBe(250 + 30 - p.x);
+  });
+  it('goes below when there is no room above', () => {
+    const p = tipPosition({ x: 20, y: 30, w: 60, h: 50 }, area, tip, 'above');
+    expect(p.side).toBe('below');
+    expect(p.y).toBe(30 + 50 + 14);
+    expect(p.x).toBe(8);
+  });
+  it('keeps the arrow inside the bubble', () => {
+    const p = tipPosition({ x: 0, y: 500, w: 4, h: 4 }, area, tip, 'above');
+    expect(p.arrowX).toBeGreaterThanOrEqual(18);
+  });
+});
+
+describe('save', () => {
+  it('prefers share, then the picker, then a download', () => {
+    expect(saveMethod({ canShareFiles: true, hasPicker: true })).toBe('share');
+    expect(saveMethod({ canShareFiles: false, hasPicker: true })).toBe('picker');
+    expect(saveMethod({ canShareFiles: false, hasPicker: false })).toBe('download');
+  });
+  it('labels each method', () => {
+    expect(saveLabel('share')).toBe('Save to Photos');
+    expect(saveLabel('picker')).toBe('Save as…');
+    expect(saveLabel('download')).toBe('Download');
+  });
+  it('maps quality names', () => {
+    expect(QUALITY).toEqual({ smaller: 80, high: 92, best: 98 });
+  });
+  it('treats AbortError as a cancel, not an error', async () => {
+    const file = new Blob([new Uint8Array([1])], { type: 'image/jpeg' });
+    const abort = Object.assign(new Error('x'), { name: 'AbortError' });
+    const share = vi.fn().mockRejectedValue(abort);
+    expect(await runSave('share', file, 'a.jpg', { share })).toBe('cancelled');
+    const boom = vi.fn().mockRejectedValue(new Error('nope'));
+    await expect(runSave('share', file, 'a.jpg', { share: boom })).rejects.toThrow('nope');
+    const ok = vi.fn().mockResolvedValue(undefined);
+    expect(await runSave('share', file, 'a.jpg', { share: ok })).toBe('saved');
+    expect(ok.mock.calls[0][0].files[0].name).toBe('a.jpg');
+  });
+});
+
+describe('look labels', () => {
+  it('names spill levels', () => {
+    expect([0, 0.3, 0.5, 0.8, 1, 1.4, 1.5, 2].map(spillLabel)).toEqual(['Off', 'Low', 'Low', 'Medium', 'Medium', 'High', 'High', 'Max']);
+  });
+  it('names block sizes', () => {
+    expect([1, 2, 3, 4].map(blockLabel)).toEqual(['S', 'M', 'L', 'XL']);
+  });
+});
+
+describe('dock', () => {
+  it('opens the drawer only for tools with options', () => {
+    expect(drawerFor('box')).toBeNull();
+    expect(drawerFor('paint')).toBe('size');
+    expect(drawerFor('erase')).toBe('size');
+    expect(drawerFor('eyes')).toBe('eyes');
+  });
+});
