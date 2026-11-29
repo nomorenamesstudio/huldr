@@ -128,3 +128,47 @@ describe('inHide', () => {
     expect(inHide(c, 16, 48)).toBe(false);
   });
 });
+
+describe('brush cores cover every painted block (regression: bbox from scan order)', () => {
+  // L-shape and a diagonal: the top row's left edge and the bottom row's right edge are NOT the bbox
+  const shapes: [number, number][][] = [
+    [[10, 2], [3, 5]],            // lower block further left than the top row
+    [[3, 2], [12, 2], [5, 6]],    // top row reaches further right than the bottom row
+    [[8, 1], [2, 4], [14, 4], [6, 9]],
+  ];
+  for (const scale of [1, 2, 3, 4]) {
+    for (const pts of shapes) {
+      it(`scale ${scale}, blocks ${JSON.stringify(pts)}`, () => {
+        const W = 320, H = 240, cols = Math.ceil(W / 16), rows = Math.ceil(H / 16);
+        const blocks = new Uint8Array(cols * rows);
+        for (const [c, r] of pts) blocks[r * cols + c] = 1;
+        const core = coreOf({ id: 1, kind: 'brush', blocks, cols, rows }, W, H, 16 * scale)!;
+        for (const [c, r] of pts)
+          for (const [dx, dy] of [[0, 0], [15, 0], [0, 15], [15, 15], [8, 8]])
+            expect(inHide(core, c * 16 + dx, r * 16 + dy), `pixel ${c * 16 + dx},${r * 16 + dy}`).toBe(true);
+      });
+    }
+  }
+});
+
+describe('brush cores cover every painted block (fuzz)', () => {
+  it('200 random brush shapes × 4 scales: every painted 16 px block is hidden', () => {
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+    const W = 333, H = 251, cols = Math.ceil(W / 16), rows = Math.ceil(H / 16);
+    for (let n = 0; n < 200; n++) {
+      const blocks = new Uint8Array(cols * rows);
+      const count = 1 + Math.floor(rnd() * 25);
+      for (let k = 0; k < count; k++) blocks[Math.floor(rnd() * rows) * cols + Math.floor(rnd() * cols)] = 1;
+      for (const scale of [1, 2, 3, 4]) {
+        const core = coreOf({ id: 1, kind: 'brush', blocks, cols, rows }, W, H, 16 * scale)!;
+        for (let r = 0; r < rows; r++)
+          for (let c = 0; c < cols; c++) {
+            if (!blocks[r * cols + c]) continue;
+            const x = Math.min(W - 1, c * 16 + 15), y = Math.min(H - 1, r * 16 + 15);
+            expect(inHide(core, c * 16, r * 16) && inHide(core, x, y)).toBe(true);
+          }
+      }
+    }
+  });
+});

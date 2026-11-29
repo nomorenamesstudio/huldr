@@ -26,11 +26,11 @@ export function coreOf(r: Region, W: number, H: number, B: number): Core | null 
   for (let row = 0; row < r.rows; row++) {
     for (let col = 0; col < r.cols; col++) {
       if (r.blocks[row * r.cols + col] !== 0) {
-        if (minC < 0) {
-          minC = col;
-          minR = row;
-        }
-        maxC = col;
+        // a true min/max: scan order alone gives the top row's left edge and the
+        // last row's right edge, which leaves painted blocks outside the core
+        if (minC < 0 || col < minC) minC = col;
+        if (minR < 0) minR = row;
+        if (col > maxC) maxC = col;
         maxR = row;
       }
     }

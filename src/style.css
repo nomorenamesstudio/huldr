@@ -317,8 +317,10 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   .sheet .icon-btn.close { display: none; }
   .top .btn { height: 40px; padding: 0 12px; }
 }
-@media (max-width: 360px) {
-  #original span { display: none; }
+/* phones: New photo and Original shrink to icons so Save keeps its label */
+@media (max-width: 899.5px) {
+  #newphoto span, #original span { display: none; }
+  #newphoto, #original { width: 40px; padding: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

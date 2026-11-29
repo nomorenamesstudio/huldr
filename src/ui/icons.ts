@@ -15,5 +15,6 @@ export const ICON = {
   plus: svg('<path d="M12 5v14M5 12h14"/>', 2),
   minus: svg('<path d="M5 12h14"/>', 2),
   fit: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  photo: svg('<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-4.5-4.5-8 8"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 2),
 };
