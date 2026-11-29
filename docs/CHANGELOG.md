@@ -40,3 +40,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: the start screen shows three example thumbnails to pick from.
 - 2026-11-29 Fix: holding Original also hides outlines, paint fill and the box bar.
 - 2026-11-29 Change: example photos are now two Unsplash photos (Unsplash License, credited in LICENSES.md) plus the public-domain 1912 group photo.
+- 2026-11-29 Change: the third example is an Unsplash couple photo (two faces) instead of the 1912 group.

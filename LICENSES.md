@@ -17,12 +17,7 @@ Example photos for the start screen, README screenshots and manual testing. They
 
 - **woman-curls.jpg**: "A woman with an afro is looking at the camera" by Good Faces on Unsplash. Unsplash License (free use, modification and redistribution; no selling unaltered copies, no compiling into a competing service). https://unsplash.com/photos/xmSWVeGEnJw
 - **woman-mono.jpg**: "Grayscale photo of woman wearing necklace and top" by Rachel McDermott on Unsplash. Unsplash License (as above). https://unsplash.com/photos/0fN7Fxv1eWA
-- **group.jpg**
-  - Title: Portrait photograph of three women 1912
-  - Author: Frank R. Snyder (Flickr: Miami University Libraries – Digital Collections)
-  - Licence: Public domain (copyright expired; published before January 1, 1931 in the United States; source copyright injected into the public domain; out of copyright in source country)
-  - Source page: https://commons.wikimedia.org/wiki/File%3APortrait_photograph_of_three_women_1912_%283190651147%29.jpg
-  - Download date: 2026-11-29
+- **couple.jpg**: "Woman in white sweater wearing black framed eyeglasses" by Blake Carpenter on Unsplash. Unsplash License (as above). https://unsplash.com/photos/9ooMr_r7BlY
 
 ## Fonts (src/assets/fonts/)
 

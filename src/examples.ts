@@ -4,5 +4,5 @@ export type Example = { file: string; label: string };
 export const EXAMPLES: Example[] = [
   { file: 'woman-curls.jpg', label: 'Woman with curly hair, colour' },
   { file: 'woman-mono.jpg', label: 'Woman with short hair, black and white' },
-  { file: 'group.jpg', label: 'Three women, 1912' },
+  { file: 'couple.jpg', label: 'Couple, two faces' },
 ];
