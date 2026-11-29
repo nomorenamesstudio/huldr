@@ -144,6 +144,7 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 }
 .top .mark { font-size: 24px; }
 .mark.home { padding: 6px 2px; border-radius: var(--r-s); }
+.mark.home::before, .mark.home::after { inset: 6px 2px; } /* the split layers follow the button padding */
 .mark.home:hover { opacity: 0.85; }
 .top-r { display: flex; gap: 8px; }
 #original.held { background: var(--bone); color: var(--ink); }

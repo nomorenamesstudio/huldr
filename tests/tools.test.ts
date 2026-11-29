@@ -19,3 +19,15 @@ describe('roundBox', () => {
     expect(roundBox({ x: 5.2, y: 5.2, w: 0.4, h: 0.4 })).toEqual({ x: 5, y: 5, w: 1, h: 1 });
   });
 });
+
+import { fadeLevel } from '../src/ui/tools.ts';
+
+describe('paint highlight fade', () => {
+  it('is full at release, half way at 350 ms, gone after 700 ms', () => {
+    expect(fadeLevel(0)).toBe(1);
+    expect(fadeLevel(350)).toBeCloseTo(0.5);
+    expect(fadeLevel(700)).toBe(0);
+    expect(fadeLevel(5000)).toBe(0);
+    expect(fadeLevel(-10)).toBe(1);
+  });
+});

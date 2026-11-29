@@ -14,6 +14,15 @@ const handlePx = (): number => (coarsePointer?.matches ? 16 : 10);
 const BONE = '#eeece6';
 const INK = '#141416';
 const HALO = 'rgba(0,0,0,0.55)';
+const LIVE = '#ff3d8b'; // the wordmark's magenta: painted areas while a stroke is live
+const LIVE_ALPHA = 0.5;
+const FADE_MS = 700;
+const reduceMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+/** Highlight strength after a stroke ends: 1 at release, 0 after FADE_MS. */
+export function fadeLevel(msSinceRelease: number): number {
+  return Math.max(0, Math.min(1, 1 - msSinceRelease / FADE_MS));
+}
 
 /** Round a box outward to integer pixels: floor x/y, ceil the far edges. */
 export function roundBox(b: Box): Box {
@@ -80,6 +89,38 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   let hover: Pt | null = null; // last pointer position over the photo (for the brush ring)
   let hoverTouch = false;
   const activePointers = new Set<number>();
+  // which painted areas glow, and since when the glow fades (null = while stroking)
+  let glow: { ids: Set<number>; releasedAt: number | null } | null = null;
+  let fadeRaf = 0;
+
+  function liveLevel(r: BrushRegion): number {
+    if (!glow || !glow.ids.has(r.id)) return 0;
+    return glow.releasedAt === null ? 1 : fadeLevel(performance.now() - glow.releasedAt);
+  }
+
+  function startGlow(ids: number[]): void {
+    cancelAnimationFrame(fadeRaf);
+    glow = { ids: new Set(ids), releasedAt: null };
+  }
+
+  function releaseGlow(): void {
+    if (!glow) return;
+    if (reduceMotion?.matches) {
+      glow = null;
+      return;
+    }
+    glow.releasedAt = performance.now();
+    const tick = (): void => {
+      if (!glow || glow.releasedAt === null) return;
+      draw();
+      if (fadeLevel(performance.now() - glow.releasedAt) > 0) fadeRaf = requestAnimationFrame(tick);
+      else {
+        glow = null;
+        draw();
+      }
+    };
+    fadeRaf = requestAnimationFrame(tick);
+  }
 
   const regions = (): Region[] => hooks.regions();
   const findRegion = (id: number | null): Region | null =>
@@ -144,10 +185,10 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     ctx.restore();
   }
 
-  function fillBlocks(ctx: CanvasRenderingContext2D, r: BrushRegion, strong: boolean): void {
+  function fillBlocks(ctx: CanvasRenderingContext2D, r: BrushRegion, strong: boolean, live = 0): void {
     ctx.save();
-    ctx.fillStyle = BONE;
-    ctx.globalAlpha = strong ? 0.22 : 0.12;
+    ctx.fillStyle = live > 0 ? LIVE : BONE;
+    ctx.globalAlpha = live > 0 ? Math.max(strong ? 0.22 : 0.12, LIVE_ALPHA * live) : strong ? 0.22 : 0.12;
     for (let row = 0; row < r.rows; row++) {
       for (let col = 0; col < r.cols; col++) {
         if (r.blocks[row * r.cols + col] !== 1) continue;
@@ -200,7 +241,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     for (const r of regions()) {
       const selected = r.id === selId;
       if (r.kind === 'brush') {
-        fillBlocks(ctx, r, selected);
+        fillBlocks(ctx, r, selected, liveLevel(r));
         continue;
       }
       strokeBox(ctx, { x: r.x, y: r.y, w: r.w, h: r.h }, selected);
@@ -300,6 +341,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
       hooks.select(region.id);
     }
     drag = { kind: 'paint', pointerId, region, last: p, created, startBlocks: region.blocks.slice() };
+    startGlow([region.id]);
     stroke(region, p, p, 1);
     notify(false);
   }
@@ -308,6 +350,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     // Erase works on every painted area; boxes are removed with their Delete button
     const targets = regions().filter((r): r is BrushRegion => r.kind === 'brush');
     drag = { kind: 'erase', pointerId, targets, last: p, startBlocks: targets.map((t) => t.blocks.slice()) };
+    startGlow(targets.map((t) => t.id));
     for (const t of targets) stroke(t, p, p, 0);
     notify(false);
   }
@@ -326,6 +369,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     const d = drag;
     if (!d) return false;
     drag = null;
+    releaseGlow();
     if (d.kind === 'moveRect') {
       Object.assign(d.region, d.startBox);
       notify(true);
@@ -472,10 +516,12 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     } else if (d.kind === 'paint') {
       stroke(d.region, d.last, p, 1);
       dropEmptyBrushes([d.region]);
+      releaseGlow();
       notify(true);
     } else {
       for (const t of d.targets) stroke(t, d.last, p, 0);
       dropEmptyBrushes(d.targets);
+      releaseGlow();
       notify(true);
     }
   }
