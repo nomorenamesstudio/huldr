@@ -18,7 +18,7 @@ That’s a testable claim, not a promise. The [detail-independence test](docs/AR
 
 <!-- screenshot: tool row and controls with a half-painted brush region -->
 
-1. **Load** a photo: tap Choose a photo, drop it in or paste it. JPEG, PNG and WebP. No photo handy? Try an example.
+1. **Load** a photo: tap Choose a photo, drop it in or paste it. JPEG, PNG and WebP. No photo handy? Pick one of the example photos under "Try an example".
 2. **Cover** what to hide with the tools at the bottom: **Box** (drag a rectangle), **Paint** and **Erase** (brush, with a size slider), or **Find eyes** (one tap, one box per face; pick Both eyes or Each eye, and whether to include eyebrows). Tap a box for **New glitch** or **Delete**.
 3. **Look** changes the style: Glitch, Spill, Ragged edge, Block size (Auto picks by photo size), Colour (Auto, Colour or Mono), Shuffle pixels and Variation.
 4. **Original**: press and hold it, or hold `Space`, to see the photo underneath.

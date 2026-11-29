@@ -131,6 +131,17 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .empty-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .empty .fine { color: var(--ash); font-size: 14px; }
 @media (pointer: coarse) { .drop-hint { display: none; } }
+/* example thumbnails on the start screen */
+.examples { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.examples h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.thumb { aspect-ratio: 1; border-radius: var(--r-m); overflow: hidden; background: var(--slate); padding: 0; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.2s var(--ease); }
+.thumb:hover img { transform: scale(1.04); }
+
+/* Original: show the untouched photo, without outlines, paint fill or the box bar */
+.view.comparing .cv-overlay, .view.comparing .boxbar { visibility: hidden; }
+
 body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; border-radius: var(--r-l); }
 
 /* ---------- editor ---------- */

@@ -42,9 +42,12 @@ app.innerHTML = `
     <p class="lede">Hide eyes and faces in a photo with a glitch, not a black bar.</p>
     <div class="empty-actions">
       <button type="button" class="btn primary big" id="choose">Choose a photo</button>
-      <button type="button" class="btn ghost big" id="example">Try an example</button>
     </div>
     <p class="fine">Your photo never leaves this device.<span class="drop-hint"> You can also drop or paste one here.</span></p>
+    <section class="examples" id="examples" aria-labelledby="examples-title">
+      <h2 id="examples-title">Try an example</h2>
+      <div class="thumbs"></div>
+    </section>
   </section>
   <section class="editor" id="editor" hidden>
     <header class="top">
@@ -64,8 +67,21 @@ const empty = $('empty');
 const editor = $('editor');
 const stage = $('stage');
 const fileInput = $('file') as HTMLInputElement;
-const exampleBtn = $('example') as HTMLButtonElement;
-exampleBtn.hidden = EXAMPLES.length === 0;
+const thumbs = document.querySelector('#examples .thumbs')!;
+$('examples').hidden = EXAMPLES.length === 0;
+for (const ex of EXAMPLES.slice(0, 3)) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'thumb';
+  b.setAttribute('aria-label', `Try the example: ${ex.label}`);
+  const img = document.createElement('img');
+  img.src = `./examples/thumbs/${ex.file}`;
+  img.alt = '';
+  img.loading = 'lazy';
+  b.append(img);
+  b.addEventListener('click', () => void loadExample(ex.file));
+  thumbs.append(b);
+}
 
 /* ---------- view, tools, chrome ---------- */
 
@@ -344,8 +360,7 @@ fileInput.addEventListener('change', () => {
   fileInput.value = '';
   if (f) void loadFile(f);
 });
-exampleBtn.addEventListener('click', async () => {
-  const name = EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)];
+async function loadExample(name: string): Promise<void> {
   try {
     const res = await fetch(`./examples/${name}`);
     if (!res.ok) throw new Error();
@@ -353,7 +368,7 @@ exampleBtn.addEventListener('click', async () => {
   } catch {
     showToast('Couldn’t load the example.');
   }
-});
+}
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
   document.body.classList.add('dragging');
