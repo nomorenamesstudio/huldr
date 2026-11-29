@@ -55,3 +55,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Fix: Look is a proper dialog on phones and takes focus; closed drawer controls are skipped by Tab; painted areas show a crosshair under Box; a failed render during Save shows one message, not two.
 - 2026-11-29 Docs: README rewritten with header, logo, screenshots and an SEO/GEO-friendly FAQ; page title, description, social card and llms.txt for the Pages site.
 - 2026-11-29 Docs: Sponsor button (FUNDING.yml), Support section and studio footer.
+- 2026-11-29 Feature: each example thumbnail credits its photographer, linked to the photo on Unsplash.

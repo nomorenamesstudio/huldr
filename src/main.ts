@@ -71,18 +71,33 @@ const fileInput = $('file') as HTMLInputElement;
 const thumbs = document.querySelector('#examples .thumbs')!;
 $('examples').hidden = EXAMPLES.length === 0;
 for (const ex of EXAMPLES.slice(0, 3)) {
+  const fig = document.createElement('figure');
+  fig.className = 'example';
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'thumb';
-  b.setAttribute('aria-label', `Try the example: ${ex.label}`);
+  b.setAttribute('aria-label', `Try the example: ${ex.label}, photo by ${ex.by}`);
   const img = document.createElement('img');
   img.src = `./examples/thumbs/${ex.file}`;
   img.alt = '';
   img.loading = 'lazy';
   b.append(img);
   b.addEventListener('click', () => void loadExample(ex.file));
-  thumbs.append(b);
+  // credit the photographer right under their photo
+  const cap = document.createElement('figcaption');
+  const a = document.createElement('a');
+  a.href = ex.url;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = ex.by;
+  cap.append(a);
+  fig.append(b, cap);
+  thumbs.append(fig);
 }
+const unsplash = document.createElement('p');
+unsplash.className = 'credit-note';
+unsplash.textContent = 'Photos from Unsplash.';
+thumbs.after(unsplash);
 
 /* ---------- view, tools, chrome ---------- */
 
