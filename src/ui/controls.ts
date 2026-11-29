@@ -1,4 +1,5 @@
 import type { Settings } from '../types.ts';
+import { BRUSH_DEFAULT, BRUSH_MAX, BRUSH_MIN, type Tool } from './tools.ts';
 
 export type ControlSpec = {
   key: keyof Settings | 'quality';
@@ -135,4 +136,190 @@ export function mountControls(
   seedBody.append(num, roll);
   seedRow.append(seedTop, seedBody);
   host.append(seedRow);
+}
+
+/* ---- toolbar: Rect / Brush + brush size + eraser (shown when Brush is active) ---- */
+
+export type ToolbarHandle = { setTool(t: Tool): void };
+
+export function mountToolbar(
+  host: HTMLElement,
+  opts: {
+    tool: Tool;
+    onTool(t: Tool): void;
+    onBrushSize(px: number): void;
+    onEraser(on: boolean): void;
+  },
+): ToolbarHandle {
+  host.replaceChildren();
+
+  const group = document.createElement('div');
+  group.className = 'toolbar';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Tools');
+
+  const rectBtn = document.createElement('button');
+  rectBtn.type = 'button';
+  rectBtn.id = 'tool-rect';
+  rectBtn.textContent = 'Rect';
+
+  const brushBtn = document.createElement('button');
+  brushBtn.type = 'button';
+  brushBtn.id = 'tool-brush';
+  brushBtn.textContent = 'Brush';
+
+  group.append(rectBtn, brushBtn);
+
+  const sizeInput = document.createElement('input');
+  sizeInput.type = 'range';
+  sizeInput.id = 'brush-size';
+  sizeInput.min = String(BRUSH_MIN);
+  sizeInput.max = String(BRUSH_MAX);
+  sizeInput.step = '1';
+  sizeInput.value = String(BRUSH_DEFAULT);
+  const sizeLabel = document.createElement('label');
+  sizeLabel.htmlFor = sizeInput.id;
+  sizeLabel.textContent = 'Brush size';
+  const sizeVal = document.createElement('output');
+  sizeVal.htmlFor = sizeInput.id;
+  sizeVal.className = 'ctl-val';
+  sizeVal.textContent = sizeInput.value;
+  const sizeTop = document.createElement('div');
+  sizeTop.className = 'ctl-top';
+  sizeTop.append(sizeLabel, sizeVal);
+  const sizeRow = document.createElement('div');
+  sizeRow.className = 'ctl';
+  sizeRow.append(sizeTop, sizeInput);
+  sizeInput.addEventListener('input', () => {
+    sizeVal.textContent = sizeInput.value;
+    opts.onBrushSize(sizeInput.valueAsNumber);
+  });
+
+  const eraser = document.createElement('input');
+  eraser.type = 'checkbox';
+  eraser.id = 'brush-eraser';
+  const eraserLabel = document.createElement('label');
+  eraserLabel.htmlFor = eraser.id;
+  eraserLabel.textContent = 'Eraser';
+  const eraserRow = document.createElement('div');
+  eraserRow.className = 'ctl ctl-check';
+  eraserRow.append(eraser, eraserLabel);
+  eraser.addEventListener('change', () => opts.onEraser(eraser.checked));
+
+  const brushOnly = document.createElement('div');
+  brushOnly.className = 'brush-only';
+  brushOnly.append(sizeRow, eraserRow);
+
+  host.append(group, brushOnly);
+
+  let tool = opts.tool;
+  const sync = (): void => {
+    rectBtn.setAttribute('aria-pressed', String(tool === 'rect'));
+    brushBtn.setAttribute('aria-pressed', String(tool === 'brush'));
+    brushOnly.hidden = tool !== 'brush';
+  };
+  rectBtn.addEventListener('click', () => {
+    tool = 'rect';
+    sync();
+    opts.onTool('rect');
+  });
+  brushBtn.addEventListener('click', () => {
+    tool = 'brush';
+    sync();
+    opts.onTool('brush');
+  });
+  sync();
+
+  return {
+    setTool(t: Tool): void {
+      tool = t;
+      sync();
+    },
+  };
+}
+
+/* ---- region panel (shown when a region is selected) ---- */
+
+export function mountRegionPanel(host: HTMLElement, opts: { onDelete(): void; onReroll(): void }): void {
+  host.replaceChildren();
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.id = 'region-delete';
+  del.textContent = 'Delete';
+  del.addEventListener('click', opts.onDelete);
+  const reroll = document.createElement('button');
+  reroll.type = 'button';
+  reroll.id = 'region-reroll';
+  reroll.textContent = '🎲 Re-roll this region';
+  reroll.addEventListener('click', opts.onReroll);
+  host.append(del, reroll);
+}
+
+/* ---- auto-detect eyes ---- */
+
+export type DetectMode = 'band' | 'perEye';
+
+export type AutoDetectHandle = {
+  setAvailable(ok: boolean): void;
+  setBusy(busy: boolean): void;
+  mode(): DetectMode;
+  brows(): boolean;
+};
+
+export function mountAutoDetect(host: HTMLElement, opts: { onDetect(): void }): AutoDetectHandle {
+  host.replaceChildren();
+  host.className = 'autodetect';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'detect-btn';
+  btn.textContent = 'Auto-detect eyes';
+  btn.disabled = true;
+  btn.addEventListener('click', opts.onDetect);
+
+  const modeLabel = document.createElement('label');
+  modeLabel.htmlFor = 'detect-mode';
+  modeLabel.textContent = 'Mode';
+  const mode = document.createElement('select');
+  mode.id = 'detect-mode';
+  for (const [value, label] of [['band', 'Band'], ['perEye', 'Per eye']] as const) {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = label;
+    mode.append(o);
+  }
+
+  const brows = document.createElement('input');
+  brows.type = 'checkbox';
+  brows.id = 'detect-brows';
+  const browsLabel = document.createElement('label');
+  browsLabel.htmlFor = brows.id;
+  browsLabel.textContent = 'Include brows';
+  const browsRow = document.createElement('div');
+  browsRow.className = 'ctl ctl-check';
+  browsRow.append(brows, browsLabel);
+
+  host.append(btn, modeLabel, mode, browsRow);
+
+  let available = false;
+  let busy = false;
+  const sync = (): void => {
+    btn.disabled = !available || busy;
+    btn.setAttribute('aria-busy', String(busy));
+    btn.textContent = available ? 'Auto-detect eyes' : 'Auto-detect unavailable';
+  };
+  sync();
+
+  return {
+    setAvailable(ok: boolean): void {
+      available = ok;
+      sync();
+    },
+    setBusy(b: boolean): void {
+      busy = b;
+      sync();
+    },
+    mode: () => (mode.value === 'perEye' ? 'perEye' : 'band'),
+    brows: () => brows.checked,
+  };
 }

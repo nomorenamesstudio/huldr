@@ -137,6 +137,16 @@ export class View {
     };
   }
 
+  /** Full-resolution image pixels → canvas-local screen px (overlay coordinates). */
+  toScreen(imgX: number, imgY: number): { x: number; y: number } {
+    return { x: imgX * this.z * this.sc + this.tx, y: imgY * this.z * this.sc + this.ty };
+  }
+
+  /** Current screen px per image px (zoom × display scale). */
+  screenScale(): number {
+    return this.z * this.sc;
+  }
+
   private fit(): void {
     const hw = this.host.clientWidth;
     const hh = this.host.clientHeight;

@@ -2,12 +2,17 @@ import './style.css';
 import type { Rect } from './img.ts';
 import type { FromWorker } from './protocol.ts';
 import { loadImage } from './image/load.ts';
+import { detectAvailable, detectEyes, scaleBoxes } from './detect/faces.ts';
+import { registerSW } from './sw-register.ts';
 import { DEFAULTS, type Region, type Settings } from './types.ts';
-import { mountControls } from './ui/controls.ts';
+import { mountAutoDetect, mountControls, mountRegionPanel, mountToolbar, type AutoDetectHandle, type ToolbarHandle } from './ui/controls.ts';
 import { showToast } from './ui/toast.ts';
+import { mountTools, type Tool, type ToolsHandle } from './ui/tools.ts';
 import { View } from './ui/view.ts';
 
 document.getElementById('file-guard')?.remove();
+
+registerSW(); // once at startup
 
 type AppState = {
   name: string;
@@ -17,6 +22,8 @@ type AppState = {
   nextId: number;
   settings: Settings;
   quality: number;
+  tool: Tool;
+  selected: number | null;
 };
 
 const state: AppState = {
@@ -27,6 +34,8 @@ const state: AppState = {
   nextId: 1,
   settings: { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) },
   quality: 92,
+  tool: 'rect',
+  selected: null,
 };
 
 const app = document.getElementById('app')!;
@@ -43,7 +52,10 @@ app.innerHTML = `
   <aside id="panel">
     <h1>huldr</h1>
     <button type="button" id="open-btn">Open image…</button>
+    <div id="toolbar"></div>
+    <section id="autodetect"></section>
     <div id="controls"></div>
+    <section id="region-panel" hidden aria-label="Selected region"></section>
     <button type="button" id="compare-btn" disabled>Hold to compare</button>
     <div id="export-row">
       <button type="button" id="export-btn" disabled>Export JPEG</button>
@@ -66,6 +78,54 @@ const view = new View($('viewhost'));
 mountControls($('controls'), state.settings, onControlsChange, (q) => {
   state.quality = q;
 });
+
+const regionPanel = $('region-panel');
+
+let tools!: ToolsHandle;
+let toolbar!: ToolbarHandle;
+let autoDetect!: AutoDetectHandle;
+
+tools = mountTools(view, {
+  regions: () => state.regions,
+  selected: () => state.selected,
+  select: (id) => {
+    state.selected = id;
+    updateRegionPanel();
+  },
+  allocId: () => state.nextId++,
+  W: () => state.W,
+  H: () => state.H,
+  tool: () => state.tool,
+  changed: (final) => {
+    requestRender(final);
+    updateRegionPanel();
+  },
+});
+view.onViewChange = () => tools.draw();
+
+toolbar = mountToolbar($('toolbar'), {
+  tool: state.tool,
+  onTool: (t) => setTool(t),
+  onBrushSize: (px) => tools.setBrushSize(px),
+  onEraser: (on) => tools.setEraser(on),
+});
+
+mountRegionPanel(regionPanel, {
+  onDelete: () => tools.deleteSelected(),
+  onReroll: () => tools.rerollSelected(),
+});
+
+autoDetect = mountAutoDetect($('autodetect'), { onDetect: () => void runDetect() });
+
+function setTool(t: Tool): void {
+  state.tool = t;
+  toolbar.setTool(t);
+  tools.draw();
+}
+
+function updateRegionPanel(): void {
+  regionPanel.hidden = state.selected === null || !state.regions.some((r) => r.id === state.selected);
+}
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 
@@ -145,32 +205,80 @@ async function loadFile(file: File): Promise<void> {
   state.name = file.name;
   state.W = img.width;
   state.H = img.height;
-  state.regions = [];
+  state.regions = []; // new image -> clear regions + selection
   state.nextId = 1;
+  state.selected = null;
+  updateRegionPanel();
   dirty = [];
   clearTimeout(renderTimer);
   job++; // drop any in-flight render of the previous image
+  sourceBitmap = bitmap;
   view.setImage(bitmap, img.width, img.height);
   worker.postMessage({ type: 'load', image: img }, [img.data.buffer]);
   emptyBtn.hidden = true;
   compareBtn.disabled = false;
   exportBtn.disabled = false;
   exportNote.hidden = true;
+  tools.draw();
+  refreshDetectAvailable(seq);
+}
 
-  // TEMP(?demo): dev-only test region so the pipeline is manually checkable before the
-  // rectangle tool exists. Delete this block when Task 10 lands.
-  if (new URLSearchParams(location.search).has('demo')) {
-    const w = Math.round(state.W * 0.25);
-    const h = Math.round(state.H * 0.25);
-    state.regions.push({
-      id: state.nextId++,
-      kind: 'rect',
-      x: Math.round((state.W - w) / 2),
-      y: Math.round((state.H - h) / 2),
-      w,
-      h,
+/* ---- auto-detect eyes (main thread; downscaled 1024px-long-side bitmap) ---- */
+
+let sourceBitmap: ImageBitmap | null = null;
+let detectAvailableCached = false;
+
+function refreshDetectAvailable(seq: number): void {
+  autoDetect.setAvailable(false);
+  detectAvailableCached = false;
+  detectAvailable()
+    .then((ok) => {
+      if (seq !== loadSeq) return; // a newer image superseded this check
+      detectAvailableCached = ok;
+      autoDetect.setAvailable(ok);
+    })
+    .catch(() => {
+      if (seq !== loadSeq) return;
+      detectAvailableCached = false;
+      autoDetect.setAvailable(false);
     });
-    requestRender(false);
+}
+
+async function runDetect(): Promise<void> {
+  if (!sourceBitmap || !state.W || !state.H || !detectAvailableCached) return;
+  const W = state.W;
+  const H = state.H;
+  const mode = autoDetect.mode();
+  const brows = autoDetect.brows();
+  autoDetect.setBusy(true);
+  try {
+    const scale = Math.min(1, 1024 / Math.max(W, H)); // long side 1024, never upscale
+    const resizeWidth = Math.max(1, Math.round(W * scale));
+    const resizeHeight = Math.max(1, Math.round(H * scale));
+    const small = await createImageBitmap(sourceBitmap, { resizeWidth, resizeHeight });
+    const bitmapW = small.width; // read before close()
+    let boxes;
+    try {
+      boxes = await detectEyes(small, mode, brows);
+    } finally {
+      small.close();
+    }
+    const scaled = scaleBoxes(boxes, W / bitmapW, W, H).filter((b) => b.w > 0 && b.h > 0);
+    if (scaled.length === 0) {
+      showToast('No faces found. Draw a box instead.');
+      setTool('rect');
+      return;
+    }
+    for (const b of scaled) {
+      state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+    requestRender(true);
+    tools.draw();
+    updateRegionPanel();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : 'Auto-detect failed.');
+  } finally {
+    autoDetect.setBusy(false);
   }
 }
 
