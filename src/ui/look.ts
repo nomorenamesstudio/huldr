@@ -149,8 +149,9 @@ export function mountLook(
     opts.onChange(true);
   });
 
-  const vr = row(`<div class="sw"><div><div class="lab"><span>Variation</span></div><p class="hint">Same photo, a different glitch. <label class="seed">No. <input type="number" inputmode="numeric" aria-label="Variation number"></label></p></div>
-    <button type="button" class="btn ghost">${ICON.dice}<span>Shuffle all</span></button></div>`);
+  const vr = row(`<div class="lab"><label for="look-seed">Variation</label><input id="look-seed" class="seed" type="number" inputmode="numeric" min="0" aria-describedby="look-seed-h"></div>
+    <p class="hint" id="look-seed-h">Same photo, a different glitch.</p>
+    <button type="button" class="btn ghost wide-s">${ICON.dice}<span>Shuffle all</span></button>`);
   const seedIn = vr.querySelector<HTMLInputElement>('input')!;
   seedIn.value = String(s.seed);
   seedIn.addEventListener('change', () => {

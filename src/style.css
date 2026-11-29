@@ -131,6 +131,15 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .empty-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .empty .fine { color: var(--ash); font-size: 14px; }
 @media (pointer: coarse) { .drop-hint { display: none; } }
+/* Variation: the number sits where other rows show their value, still editable */
+.seed {
+  width: 12ch; text-align: right; padding: 2px 4px; border: 1px solid transparent; border-radius: 6px;
+  background: none; color: var(--ash); font-size: 14px; font-variant-numeric: tabular-nums; -moz-appearance: textfield;
+}
+.seed:hover, .seed:focus { border-color: var(--rule); color: var(--bone); }
+.seed::-webkit-inner-spin-button, .seed::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.btn.wide-s { width: 100%; margin-top: 10px; }
+
 /* example thumbnails on the start screen */
 .examples { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--rule); }
 .examples h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
@@ -212,7 +221,9 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .drawer-in { overflow: hidden; min-height: 0; }
 .drawer .d-size, .drawer .d-eyes { display: none; padding: 2px 6px 12px; }
 .drawer[data-show='size'] .d-size { display: block; }
-.drawer[data-show='eyes'] .d-eyes { display: flex; flex-direction: column; gap: 10px; }
+.drawer[data-show='eyes'] .d-eyes { display: flex; align-items: center; gap: 14px; }
+.d-eyes .seg { flex: 1; }
+.d-eyes .sw.brows { justify-content: flex-start; gap: 8px; flex: none; }
 .drawer .lab { font-size: 14px; color: var(--ash); font-weight: 400; margin-bottom: 2px; }
 .drawer .lab b { color: var(--bone); font-weight: 500; }
 .d-eyes .sw span { font-size: 14px; }
@@ -249,8 +260,6 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .row:first-child { border-top: 0; }
 .row .lab { margin-bottom: 6px; }
 .row .sw .lab { margin: 0; }
-.seed { white-space: nowrap; }
-.seed input { width: 13ch; margin-left: 4px; background: var(--graphite); border: 1px solid var(--rule); border-radius: 6px; padding: 2px 6px; font-size: 13px; color: var(--ash); }
 
 .save-prev { display: flex; gap: 14px; align-items: center; margin: 8px 0 12px; }
 .save-prev img { width: 72px; height: 96px; object-fit: cover; border-radius: var(--r-s); background: var(--graphite); }
@@ -331,6 +340,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 
 @media (max-width: 899.5px) {
   .sheet .icon-btn.close { display: none; }
+  /* the see-through Look sheet would show the dock's labels through it */
+  .editor.look-open .dock { visibility: hidden; }
   .top .btn { height: 40px; padding: 0 12px; }
 }
 /* phones: New photo and Original shrink to icons so Save keeps its label */

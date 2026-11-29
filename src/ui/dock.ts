@@ -48,7 +48,7 @@ export function mountDock(
         <input type="range" id="brush-size" min="${BRUSH_MIN}" max="${BRUSH_MAX}" step="1" value="${BRUSH_DEFAULT}"></div>
       <div class="d-eyes">
         <div class="seg" role="group" aria-label="Cover"><button type="button" data-m="band" aria-pressed="true">Both eyes</button><button type="button" data-m="perEye" aria-pressed="false">Each eye</button></div>
-        <div class="sw"><span id="brows-l">Include eyebrows</span><button type="button" class="toggle" role="switch" aria-checked="false" aria-labelledby="brows-l"></button></div>
+        <div class="sw brows"><span id="brows-l">Eyebrows</span><button type="button" class="toggle" role="switch" aria-checked="false" aria-labelledby="brows-l" aria-label="Include eyebrows"></button></div>
       </div>
     </div></div>
     <div class="tools" role="toolbar" aria-label="Tools"></div>`;
