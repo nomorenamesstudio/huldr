@@ -43,7 +43,7 @@ app.innerHTML = `
     <div class="empty-actions">
       <button type="button" class="btn primary big" id="choose">${ICON.photo}<span>Choose a photo</span></button>
     </div>
-    <p class="fine">Your photo never leaves this device, and location and camera data are removed.<span class="drop-hint"> You can also drop or paste one here.</span></p>
+    <p class="fine"><span class="line">Your photo never leaves this device.</span><span class="line">Location and camera data are removed.</span><span class="drop-hint">You can also drop or paste one here.</span></p>
     <section class="examples" id="examples" aria-labelledby="examples-title">
       <h2 id="examples-title">Try an example</h2>
       <div class="thumbs"></div>

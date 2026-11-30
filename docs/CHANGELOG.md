@@ -4,6 +4,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-11-30 Fix: the start screen's small print is two short lines with no lone last words.
 - 2026-11-30 Change: sharper copy: huldr scrubs eyes, faces and other identifiers for good, and says that location and camera data (EXIF, GPS) are stripped too.
 
 ## 0.1.0 (2026-11-30)

@@ -172,6 +172,9 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .thumb:hover img { transform: scale(1.04); }
 .example { margin: 0; min-width: 0; }
 /* start screen: everything centred, it's a single-purpose hero */
+.empty .lede { text-wrap: balance; }
+.empty .fine, .photo-credits, .start-footer p { text-wrap: pretty; } /* no lone last words */
+.empty .fine .line, .drop-hint { display: block; }
 .empty { text-align: center; align-items: center; }
 .empty .lede { margin-inline: auto; }
 .empty-actions, .examples { width: 100%; }
@@ -406,3 +409,6 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }
 }
+
+/* touch screens have nothing to drop or paste (kept last so it wins over .drop-hint display: block) */
+@media (pointer: coarse) { .empty .drop-hint { display: none; } }
