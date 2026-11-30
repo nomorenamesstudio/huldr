@@ -5,7 +5,7 @@
 
 huldr is a free, open-source photo censor that runs in your browser. It erases the eyes or faces you pick for good, then dresses the spot up as a corrupted JPEG instead of a black bar. Nothing is uploaded, it works offline, and it runs on phones as well as computers.
 
-**[Open huldr](https://nomorenamesstudio.github.io/huldr/)**, no install and no account.
+**[Open huldr](https://huldr.nomorenames.studio/)**, no install and no account.
 
 *huldr* (Old Norse): hidden. Also the name of a seiðr witch in the Ynglinga saga.
 

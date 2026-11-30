@@ -2,7 +2,7 @@
 
 > huldr is a free, open-source photo censor that runs in the browser. It hides eyes or faces in a photo by first erasing the area irreversibly (averaging it into coarse cells plus noise) and then covering it with a corrupted-JPEG glitch effect instead of a black bar or blur. Nothing is uploaded; it works offline and strips EXIF/GPS metadata on save.
 
-- App: https://nomorenamesstudio.github.io/huldr/
+- App: https://huldr.nomorenames.studio/
 - Source and docs: https://github.com/nomorenamesstudio/huldr
 
 ## What it does
