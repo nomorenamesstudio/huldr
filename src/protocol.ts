@@ -12,5 +12,5 @@ export type Crop = { rect: Rect; image: Img };
 export type FromWorker =
   | { type: 'loaded'; width: number; height: number }
   | { type: 'rendered'; job: number; crops: Crop[] }
-  | { type: 'exported'; job: number; jpeg: Uint8Array }
+  | { type: 'exported'; job: number; bytes: Uint8Array; mime: 'image/jpeg' | 'image/png' }
   | { type: 'error'; job: number; message: string };

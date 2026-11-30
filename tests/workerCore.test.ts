@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canvasOf, coreOf } from '../src/glitch/geometry.ts';
-import { type Img } from '../src/img.ts';
+import { cloneImg, type Img } from '../src/img.ts';
 import { decodeJpeg } from '../src/jpeg/decoder.ts';
+import { encodePng } from '../src/png/encoder.ts';
 import { DEFAULTS, MCU, type RectRegion, type Region, type Settings } from '../src/types.ts';
 import { handleMessage, type WorkerState } from '../src/workerCore.ts';
 import { noisyImg } from './helpers.ts';
@@ -36,7 +37,7 @@ function canvasFor(r: RectRegion): { x0: number; y0: number; x1: number; y1: num
 }
 
 describe('handleMessage', () => {
-  it('load returns null, then render 2 regions gives 2 crops on their canvases', () => {
+  it('load returns null, then render 2 regions gives 2 crops on their canvases', async () => {
     const st = stateWith();
     const img = noisyImg(W, H, 1);
     expect(handleMessage(st, { type: 'load', image: img })).toBeNull();
@@ -45,7 +46,7 @@ describe('handleMessage', () => {
       { id: 1, kind: 'rect', x: 20, y: 24, w: 60, h: 40 },
       { id: 2, kind: 'rect', x: 120, y: 80, w: 50, h: 30 },
     ];
-    const r = handleMessage(st, { type: 'render', job: 7, regions, settings: DEFAULTS });
+    const r = await handleMessage(st, { type: 'render', job: 7, regions, settings: DEFAULTS });
     expect(r).not.toBeNull();
     if (r?.type !== 'rendered') throw new Error(`expected rendered, got ${JSON.stringify(r)}`);
     expect(r.job).toBe(7);
@@ -57,31 +58,32 @@ describe('handleMessage', () => {
     }
   });
 
-  it('render with no regions gives rendered with 0 crops', () => {
+  it('render with no regions gives rendered with 0 crops', async () => {
     const st = stateWith(noisyImg(W, H, 2));
-    const r = handleMessage(st, { type: 'render', job: 3, regions: [], settings: DEFAULTS });
+    const r = await handleMessage(st, { type: 'render', job: 3, regions: [], settings: DEFAULTS });
     expect(r).toEqual({ type: 'rendered', job: 3, crops: [] });
   });
 
-  it('export after a successful render returns a JPEG of the rendered image', () => {
+  it('export after a successful render returns a JPEG of the rendered image', async () => {
     const img = noisyImg(100, 70, 3);
     const st = stateWith(img);
-    const rendered = handleMessage(st, { type: 'render', job: 8, regions: [], settings: DEFAULTS });
+    const rendered = await handleMessage(st, { type: 'render', job: 8, regions: [], settings: DEFAULTS });
     expect(rendered?.type).toBe('rendered');
-    const r = handleMessage(st, { type: 'export', job: 9, renderJob: 8, quality: 90 });
+    const r = await handleMessage(st, { type: 'export', job: 9, renderJob: 8, quality: 90 });
     expect(r?.type).toBe('exported');
     if (r?.type !== 'exported') throw new Error('unreachable');
     expect(r.job).toBe(9);
-    expect(r.jpeg[0]).toBe(0xff);
-    expect(r.jpeg[1]).toBe(0xd8);
-    const decoded = decodeJpeg(r.jpeg);
+    expect(r.mime).toBe('image/jpeg');
+    expect(r.bytes[0]).toBe(0xff);
+    expect(r.bytes[1]).toBe(0xd8);
+    const decoded = decodeJpeg(r.bytes);
     expect(decoded.width).toBe(img.width);
     expect(decoded.height).toBe(img.height);
   });
 
-  it('export with no successful render is an error, never the source', () => {
+  it('export with no successful render is an error, never the source', async () => {
     const st = stateWith(noisyImg(W, H, 4));
-    const r = handleMessage(st, { type: 'export', job: 9, renderJob: 9, quality: 90 });
+    const r = await handleMessage(st, { type: 'export', job: 9, renderJob: 9, quality: 90 });
     expect(r).toEqual({
       type: 'error',
       job: 9,
@@ -89,31 +91,74 @@ describe('handleMessage', () => {
     });
   });
 
-  it('a render that throws clears the output, so the export is an error; a later good render unblocks it', () => {
+  it('a render that throws clears the output, so the export is an error; a later good render unblocks it', async () => {
     const st = stateWith(noisyImg(W, H, 5));
     fail.render = true;
-    expect(handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS })).toEqual({
+    expect(await handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS })).toEqual({
       type: 'error',
       job: 1,
       message: 'out of memory',
     });
     fail.render = false;
-    expect(handleMessage(st, { type: 'export', job: 2, renderJob: 1, quality: 90 })?.type).toBe('error');
-    expect(handleMessage(st, { type: 'render', job: 2, regions: [], settings: DEFAULTS })?.type).toBe('rendered');
-    expect(handleMessage(st, { type: 'export', job: 3, renderJob: 2, quality: 90 })?.type).toBe('exported');
+    expect((await handleMessage(st, { type: 'export', job: 2, renderJob: 1, quality: 90 }))?.type).toBe('error');
+    expect((await handleMessage(st, { type: 'render', job: 2, regions: [], settings: DEFAULTS }))?.type).toBe('rendered');
+    expect((await handleMessage(st, { type: 'export', job: 3, renderJob: 2, quality: 90 }))?.type).toBe('exported');
   });
 
-  it('export naming a render other than the last successful one is an error', () => {
+  it('export naming a render other than the last successful one is an error', async () => {
     const st = stateWith(noisyImg(W, H, 6));
-    expect(handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS })?.type).toBe('rendered');
-    expect(handleMessage(st, { type: 'export', job: 2, renderJob: 0, quality: 90 })?.type).toBe('error');
+    expect((await handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS }))?.type).toBe('rendered');
+    expect((await handleMessage(st, { type: 'export', job: 2, renderJob: 0, quality: 90 }))?.type).toBe('error');
   });
 
-  it('render or export before load is an error', () => {
+  it('render or export before load is an error', async () => {
     const st = stateWith();
-    const r = handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS });
+    const r = await handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS });
     expect(r).toEqual({ type: 'error', job: 1, message: 'no image loaded' });
-    const e = handleMessage(st, { type: 'export', job: 2, renderJob: 2, quality: 90 });
+    const e = await handleMessage(st, { type: 'export', job: 2, renderJob: 2, quality: 90 });
     expect(e).toEqual({ type: 'error', job: 2, message: 'no image loaded' });
+  });
+
+  it('export is PNG iff any alpha < 255; JPEG otherwise', async () => {
+    const st = stateWith(noisyImg(60, 40, 11));
+    await handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS });
+
+    // fully opaque render: the JPEG path, and it stays synchronous
+    const jpeg = handleMessage(st, { type: 'export', job: 2, renderJob: 1, quality: 90 });
+    expect(jpeg instanceof Promise).toBe(false);
+    if (jpeg === null || jpeg instanceof Promise || jpeg.type !== 'exported') throw new Error('expected sync exported');
+    expect(jpeg.mime).toBe('image/jpeg');
+    expect(jpeg.bytes[0]).toBe(0xff);
+
+    // one see-through pixel in the render flips it to PNG (no analog engine needed)
+    st.out!.data[3] = 128;
+    const png = await handleMessage(st, { type: 'export', job: 3, renderJob: 1, quality: 90 });
+    if (png?.type !== 'exported') throw new Error('expected exported');
+    expect(png.mime).toBe('image/png');
+    expect([...png.bytes.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  });
+
+  it('a render arriving during a PNG export does not change the exported bytes', async () => {
+    const st = stateWith(noisyImg(80, 60, 12));
+    await handleMessage(st, { type: 'render', job: 1, regions: [], settings: DEFAULTS });
+    st.out!.data[3] = 0; // see-through
+    const out1 = cloneImg(st.out!); // what the export must encode
+
+    const p = handleMessage(st, { type: 'export', job: 2, renderJob: 1, quality: 90 });
+    expect(p).toBeInstanceOf(Promise);
+
+    // a fresh render lands while the PNG encodes, and replaces st.out
+    const r2 = await handleMessage(st, {
+      type: 'render',
+      job: 3,
+      regions: [{ id: 1, kind: 'rect', x: 8, y: 8, w: 40, h: 30 }],
+      settings: DEFAULTS,
+    });
+    expect(r2?.type).toBe('rendered');
+
+    const res = await p;
+    if (res?.type !== 'exported') throw new Error('expected exported');
+    expect(res.mime).toBe('image/png');
+    expect([...res.bytes]).toEqual([...(await encodePng(out1))]);
   });
 });

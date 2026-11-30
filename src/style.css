@@ -230,6 +230,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .view-wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .view:not(.has-image) .view-wrap { visibility: hidden; }
 .view-wrap canvas { display: block; }
+/* see-through check under transparent pixels; opaque photos cover it completely */
+.cv-img { background: conic-gradient(var(--rule) 0 25%, var(--slate) 0 50%, var(--rule) 0 75%, var(--slate) 0) 0 0 / 12px 12px; }
 .cv-orig { position: absolute; left: 0; top: 0; visibility: hidden; }
 .view.comparing .cv-orig { visibility: visible; }
 .cv-overlay { position: absolute; inset: 0; pointer-events: none; }
