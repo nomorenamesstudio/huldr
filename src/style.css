@@ -171,8 +171,13 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.2s var(--ease); }
 .thumb:hover img { transform: scale(1.04); }
 .example { margin: 0; min-width: 0; }
+/* start screen: everything centred, it's a single-purpose hero */
+.empty { text-align: center; align-items: center; }
+.empty .lede { margin-inline: auto; }
+.empty-actions, .examples { width: 100%; }
+.examples h2 { text-align: center; }
 /* start screen footer: photo credits and the studio line */
-.start-footer { margin-top: 28px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ash); }
+.start-footer { margin-top: 28px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 13px; color: var(--ash); }
 .start-footer a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 .start-footer a:hover { color: var(--bone); }
 .start-footer .heart { color: var(--mg); }

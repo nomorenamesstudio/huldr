@@ -57,3 +57,4 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Docs: Sponsor button (FUNDING.yml), Support section and studio footer.
 - 2026-11-29 Feature: each example thumbnail credits its photographer, linked to the photo on Unsplash.
 - 2026-11-30 Change: the start screen has a footer with the photo credits and the studio line; thumbnail captions removed.
+- 2026-11-30 Change: the start screen is centred.
