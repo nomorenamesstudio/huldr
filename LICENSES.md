@@ -19,6 +19,16 @@ Example photos for the start screen, README screenshots and manual testing. They
 - **woman-mono.jpg**: "Grayscale photo of woman wearing necklace and top" by Rachel McDermott on Unsplash. Unsplash License (as above). https://unsplash.com/photos/0fN7Fxv1eWA
 - **couple.jpg**: "Woman in white sweater wearing black framed eyeglasses" by Blake Carpenter on Unsplash. Unsplash License (as above). https://unsplash.com/photos/9ooMr_r7BlY
 
+## Sample photos (docs/images/samples/)
+
+Sample photos for the README and release screenshots. They are **not** covered by the MIT licence and are not shipped with the app. Each was resized (long side ≤ 2400 px) and re-saved as JPEG with no EXIF/ICC/XMP. Downloaded 2026-11-30.
+
+- **pink-wall.jpg**: "Woman staring directly at camera near pink wall" by Jimmy Fermin on Unsplash. Unsplash License (as above). https://unsplash.com/photos/bqe0J0b26RQ
+- **black-top.jpg**: "Woman in black scoop neck shirt" by Filipp Romanovski on Unsplash. Unsplash License (as above). https://unsplash.com/photos/CGKYNN3uuVo
+- **pinstripe.jpg**: "Smiling woman wearing white and black pinstriped collared top" by Štefan Štefančík on Unsplash. Unsplash License (as above). https://unsplash.com/photos/QXevDflbl8A
+- **blue-top.jpg**: "Person wearing blue top smiling" by Vince Fleming on Unsplash. Unsplash License (as above). https://unsplash.com/photos/j3lf-Jn6deo
+- **hoodie.jpg**: "Man wearing Lacoste zip-up hooded top" by Jessica Radanavong on Unsplash. Unsplash License (as above). https://unsplash.com/photos/D6t70k8F28w
+
 ## Fonts (src/assets/fonts/)
 
 - **Geist Sans (variable)** and **Geist Pixel Square**, by Vercel in collaboration with basement.studio. SIL Open Font License 1.1 (full text in `src/assets/fonts/OFL.txt`). Copied from the `geist` 1.9.2 npm package.

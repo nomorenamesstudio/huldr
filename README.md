@@ -53,6 +53,22 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
 </table>
 <p align="center"><sub>Example photos by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a>, <a href="https://unsplash.com/photos/0fN7Fxv1eWA">Rachel McDermott</a> and <a href="https://unsplash.com/photos/9ooMr_r7BlY">Blake Carpenter</a> on Unsplash</sub></p>
 
+## Analog
+
+When a glitch isn't the mood, Analog damages the print instead. Burn melts a charred hole through the photo, Tear rips the piece out to the dark page behind, and Scratch-out keys the person away in frantic key scratches. Each has its own settings in Look, and every edit still has Undo and Redo.
+
+<p align="center"><img src="docs/images/analog-trio.jpg" alt="Three portraits, each with the eyes gone: burned through in the first, torn out to a white paper edge in the second, scratched out in white key marks in the third" width="100%"></p>
+<p align="center"><sub>Burn, Tear and Scratch-out, at their default settings. Photos by <a href="https://unsplash.com/photos/j3lf-Jn6deo">Vince Fleming</a>, <a href="https://unsplash.com/photos/CGKYNN3uuVo">Filipp Romanovski</a> and <a href="https://unsplash.com/photos/D6t70k8F28w">Jessica Radanavong</a> on Unsplash</sub></p>
+
+<p align="center"><img src="docs/images/analog-burn.jpg" alt="Before and after Burn: a smiling man in a cap, then the same photo with a charred hole burned through where his eyes were" width="100%"></p>
+<p align="center"><sub>Burn, before and after</sub></p>
+
+<p align="center"><img src="docs/images/analog-tear.jpg" alt="Before and after Tear: a woman against a yellow wall, then the same photo with the piece around her eyes torn out to a white paper edge" width="100%"></p>
+<p align="center"><sub>Tear, before and after</sub></p>
+
+<p align="center"><img src="docs/images/analog-scratch.jpg" alt="Before and after Scratch-out: a man in a black beanie, then the same photo with his eyes scratched away in white key marks" width="100%"></p>
+<p align="center"><sub>Scratch-out, before and after</sub></p>
+
 ## Privacy facts
 
 - Nothing leaves your device. No uploads, no analytics, no requests to any other origin. The page’s security policy wouldn’t allow them even if something tried.

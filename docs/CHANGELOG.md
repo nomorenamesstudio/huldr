@@ -4,9 +4,23 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.2.0 (2026-11-30)
+
+Analog is here: when a glitch isn't the mood, huldr damages the print instead. Plus Undo and Redo, a real favicon, and Analog settings that stay out of the way.
+
+- **Analog** in Look: a Glitch / Analog switch. Under Analog, one effect covers the whole photo and Look shows only that effect's settings.
+- **Burn** melts a charred hole through the photo, with a bubbled rim and a scorch halo; **Spread** and **Rim** set the hole and its edge.
+- **Tear** rips the piece out to the dark page behind, with a textured paper band and a torn emulsion edge; **Roughness** and **Paper** set the rip.
+- **Scratch-out** keys the person away with frantic key-scratch hatching down to the paper; **Spread**, **Violence** and **Stroke width** set the marks.
+- **Undo and Redo** for every edit (boxes, painting, Find eyes, Look), with buttons by the photo and ⌘/Ctrl+Z.
+- A real **favicon** (ICO + 32 px PNG) so Safari and older browsers show the icon in the tab.
+- Analog holes are always the dark page colour; the Backdrop setting is gone.
+
+<details>
+<summary>Development log for 0.2.0</summary>
+
 - 2026-11-30 Feature: Undo and Redo for every edit (boxes, painting, Find eyes, Look), with buttons by the photo and ⌘/Ctrl+Z.
 - 2026-11-30 Change: Tear looks like a real torn print (textured surface under the hole, uneven paper core, curled emulsion edge, fibres), and Roughness now goes from a clean rip to a violent one.
-- Fix (2026-11-30): on iPhone, huldr added to the home screen fills the whole screen; the tool dock no longer floats above a blank band at the bottom.
 - 2026-11-30 Feature: shared shading and stroke helpers for the analog styles.
 - 2026-11-30 Feature: analog foundation: Glitch/Analog technique in the engine, softened erase under analog boxes, analog privacy tests.
 - 2026-11-30 Feature: Look has a Glitch / Analog switch; under Analog, Look picks one effect for the whole photo (Burn, Tear or Scratch) and shows only its settings.
@@ -23,6 +37,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-30 Change: Tear has no loose paper hairs anymore (owner); the cracks, paper band and torn edge stay.
 - 2026-11-30 Feature: Tear has a Paper setting: how much white paper shows, from bare stretches (0) to a wide band and white all the way round.
 - 2026-11-30 Change: the analog engine renders several times faster — wide zones sample their noise on coarse grids, the soften and feather blurs run only on the area they can touch, and the hole's edge stays pixel-exact; a full-size render per effect is timed by scripts/bench-analog.ts.
+
+</details>
 
 ## 0.1.3 (2026-11-30)
 
