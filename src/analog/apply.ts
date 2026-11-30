@@ -3,18 +3,22 @@ import { hashSeed, Rng } from '../rng.ts';
 import { cellSize, erase } from '../glitch/erase.ts';
 import { coreOf } from '../glitch/geometry.ts';
 import { shapeMask, shapeOf } from '../glitch/shape.ts';
-import { MCU, type Core, type Region, type Settings } from '../types.ts';
+import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type Core, type Region, type Settings } from '../types.ts';
 import { soften } from './blur.ts';
+import { burn } from './burn.ts';
 import { effectOf } from './sanitize.ts';
 
-/** Canvas padding share of the core's long side, enough for scorch halo, tear shadow and chips. */
-const ANALOG_PAD = 0.35;
+/** Canvas padding share of the core's long side, per effect: burn needs room
+ *  for its lobed hole, char rim, scorch band and halo (review round 2); the
+ *  others match the plan's 0.35. */
+const PAD: Record<AnalogEffect, number> = { burn: 0.6, tear: 0.35, scratch: 0.35 };
 
-/** The analog canvas: the core padded by ANALOG_PAD on every side, clamped to the
- *  image. Rounded up to the block grid — shapeOf indexes blocks from
- *  (core.x0 - canvas.x0), which must land on whole blocks (spec §5.9 grid rule). */
-function canvasOfAnalog(c: Core, W: number, H: number): Rect {
-  const pad = Math.ceil((ANALOG_PAD * Math.max(c.core.x1 - c.core.x0, c.core.y1 - c.core.y0)) / c.b) * c.b;
+/** The analog canvas: the core padded on every side by the effect's share of
+ *  the core's long side, clamped to the image. Rounded up to the block grid —
+ *  shapeOf indexes blocks from (core.x0 - canvas.x0), which must land on
+ *  whole blocks (spec §5.9 grid rule). */
+function canvasOfAnalog(c: Core, W: number, H: number, effect: AnalogEffect): Rect {
+  const pad = Math.ceil((PAD[effect] * Math.max(c.core.x1 - c.core.x0, c.core.y1 - c.core.y0)) / c.b) * c.b;
   return {
     x0: Math.max(0, c.core.x0 - pad),
     y0: Math.max(0, c.core.y0 - pad),
@@ -36,7 +40,8 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
   const c = coreOf(region, out.width, out.height, MCU);
   if (c === null) return null;
   const rng = new Rng(region.seed ?? hashSeed(s.seed, region.id));
-  const canvas = canvasOfAnalog(c, out.width, out.height);
+  const effect = effectOf(region);
+  const canvas = canvasOfAnalog(c, out.width, out.height, effect);
   const cw = canvas.x1 - canvas.x0;
   const ch = canvas.y1 - canvas.y0;
 
@@ -48,9 +53,10 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
   // soften: σ around half the erase cell size, the same cell size the erase used
   soften(o, shapeMask(shape, MCU, cw, ch), cellSize(c.hide === null ? c.core : { x0: 0, y0: 0, x1: c.w, y1: c.h }, MCU) / 2);
 
-  switch (effectOf(region)) {
+  switch (effect) {
     case 'burn':
-      break; // Task 3
+      burn(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng);
+      break;
     case 'tear':
       break; // Task 5
     case 'scratch':

@@ -8,6 +8,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-30 Feature: PNG export for see-through results (pixels only, no metadata); shared shading and stroke helpers for the analog styles.
 - 2026-11-30 Feature: analog foundation: Glitch/Analog technique in the engine, softened erase under analog boxes, analog privacy tests.
 - 2026-11-30 Feature: Look has a Glitch / Analog switch; under Analog each box picks Burn, Tear or Scratch from its bar.
+- 2026-11-30 Feature: Burn: analog boxes can burn through, with a charred, bubbled rim and a scorched halo.
 
 ## 0.1.3 (2026-11-30)
 
