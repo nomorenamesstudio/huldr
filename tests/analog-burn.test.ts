@@ -208,6 +208,186 @@ describe('burn', () => {
       }
   });
 
+  // owner's phone screenshot: on a painted area the burn's hole and rim followed
+  // the paint's 16 px block steps — straight 16 px walls and right-angle corners.
+  // The hole now grows from the painted blocks' rounded field, so its edge holds
+  // neither: no 24 px straight vertical/horizontal wall, and no right angle where
+  // two straight edge runs (>= 4 px each) meet. A one-pixel raster step or a small
+  // charred fleck is not a block corner, so both are measured on the hole's traced
+  // outline: straight runs by collinear edge pixels, corners by run direction.
+  describe('burn: painted holes are organic, never blocky', () => {
+    type Block = [number, number];
+    const SHAPES: Record<string, Block[]> = {
+      'L shape': [
+        ...([4, 5, 6, 7] as const).map((r): Block => [8, r]),
+        ...([9, 10, 11] as const).map((c): Block => [c, 7]),
+      ],
+      'diagonal stroke': [
+        [8, 4],
+        [9, 5],
+        [10, 6],
+        [11, 7],
+      ],
+      'round blob': (() => {
+        const out: Block[] = [];
+        for (let r = 4; r <= 6; r++) for (let c = 8; c <= 10; c++) out.push([c, r]);
+        return out;
+      })(),
+    };
+
+    const brushOf = (blocks: Block[]): BrushRegion => {
+      const cols = W / MCU;
+      const rows = H / MCU;
+      const mask = new Uint8Array(cols * rows);
+      for (const [c, r] of blocks) mask[r * cols + c] = 1;
+      return { id: 1, kind: 'brush', blocks: mask, cols, rows, analog: 'burn' };
+    };
+
+    /** Moore-neighbour trace of one 8-connected component, in boundary order. */
+    const trace = (hole: Uint8Array, sx: number, sy: number): [number, number][] => {
+      const inside = (x: number, y: number) => x >= 0 && x < W && y >= 0 && y < H && hole[y * W + x] === 1;
+      const n8 = [
+        [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0],
+      ];
+      const out: [number, number][] = [];
+      let cx = sx;
+      let cy = sy;
+      let back = 7; // the top-left start pixel is entered from the west
+      while (out.length < W * H * 8) {
+        out.push([cx, cy]);
+        let dir = -1;
+        for (let k = 1; k <= 8; k++) {
+          const d = (back + k) % 8;
+          if (inside(cx + n8[d]![0]!, cy + n8[d]![1]!)) {
+            dir = d;
+            break;
+          }
+        }
+        if (dir < 0) break; // an isolated pixel has no outline
+        back = (dir + 4) % 8;
+        cx += n8[dir]![0]!;
+        cy += n8[dir]![1]!;
+        if (cx === sx && cy === sy) break;
+      }
+      return out;
+    };
+
+    /** Every 8-connected hole component's outer outline. */
+    const outlines = (hole: Uint8Array): [number, number][][] => {
+      const seen = new Uint8Array(W * H);
+      const out: [number, number][][] = [];
+      for (let i = 0; i < W * H; i++) {
+        if (hole[i] === 0 || seen[i]) continue;
+        // flood the component (so interior pixels are not re-traced) ...
+        const stack = [i];
+        seen[i] = 1;
+        let sx = i % W;
+        let sy = (i / W) | 0;
+        while (stack.length > 0) {
+          const j = stack.pop()!;
+          const x = j % W;
+          const y = (j / W) | 0;
+          if (y < sy || (y === sy && x < sx)) {
+            sx = x;
+            sy = y;
+          }
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+              const k = ny * W + nx;
+              if (seen[k] === 0 && hole[k] === 1) {
+                seen[k] = 1;
+                stack.push(k);
+              }
+            }
+        }
+        out.push(trace(hole, sx, sy)); // ... then trace from its top-left pixel
+      }
+      return out;
+    };
+
+    /** Longest run of consecutive outline pixels on one vertical/horizontal line. */
+    const straightRuns = (pts: [number, number][]): { x: number; y: number } => {
+      let runX = 1;
+      let runY = 1;
+      let x = 1;
+      let y = 1;
+      for (let i = 1; i < pts.length; i++) {
+        x = pts[i]![0] === pts[i - 1]![0] ? x + 1 : 1;
+        y = pts[i]![1] === pts[i - 1]![1] ? y + 1 : 1;
+        runX = Math.max(runX, x);
+        runY = Math.max(runY, y);
+      }
+      return { x: runX, y: runY };
+    };
+
+    /** Largest turn between two straight edge runs of at least 4 px each. */
+    const sharpestCorner = (pts: [number, number][]): number => {
+      const n = pts.length;
+      const steps: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[i]!;
+        const b = pts[(i + 1) % n]!;
+        steps.push(`${Math.sign(b[0] - a[0])},${Math.sign(b[1] - a[1])}`);
+      }
+      const runs: { d: string; len: number }[] = [];
+      for (const d of steps) {
+        const last = runs[runs.length - 1];
+        if (last !== undefined && last.d === d) last.len++;
+        else runs.push({ d, len: 1 });
+      }
+      if (runs.length > 1 && runs[0]!.d === runs[runs.length - 1]!.d) {
+        runs[0]!.len += runs[runs.length - 1]!.len;
+        runs.pop();
+      }
+      let worst = 0;
+      for (let i = 0; i < runs.length; i++) {
+        const a = runs[i]!;
+        const b = runs[(i + 1) % runs.length]!;
+        if (a.len < 4 || b.len < 4) continue;
+        const [ax, ay] = a.d.split(',').map(Number);
+        const [bx, by] = b.d.split(',').map(Number);
+        const turn = Math.abs((Math.atan2(ax! * by! - ay! * bx!, ax! * bx! + ay! * by!) * 180) / Math.PI);
+        if (turn > worst) worst = turn;
+      }
+      return worst;
+    };
+
+    const [br, bg, bb, ba] = backdropRgba('white');
+    for (const [name, blocks] of Object.entries(SHAPES))
+      for (const seed of [1, 2, 3])
+        for (const burnSize of [0, 1]) {
+          it(`painted ${name}: no block wall or right angle, seed ${seed}, size ${burnSize}`, () => {
+            const s: Settings = {
+              ...DEFAULTS,
+              technique: 'analog',
+              seed,
+              analog: { ...ANALOG_DEFAULTS, burnRim: 0.5, burnSize },
+            };
+            const out = renderAll(noisyImg(W, H, 31), [brushOf(blocks)], s).image;
+            const hole = new Uint8Array(W * H);
+            let count = 0;
+            for (let i = 0; i < W * H; i++) {
+              const p = i * 4;
+              if (out.data[p] === br && out.data[p + 1] === bg && out.data[p + 2] === bb && out.data[p + 3] === ba) {
+                hole[i] = 1;
+                count++;
+              }
+            }
+            expect(count, 'a hole was punched').toBeGreaterThan(2000);
+            const shapes = outlines(hole).map((pts) => ({ pts, run: straightRuns(pts), corner: sharpestCorner(pts) }));
+            for (const { pts, run, corner } of shapes) {
+              expect(run.x, `${name} seed ${seed} size ${burnSize}: a ${run.x} px straight vertical hole edge`).toBeLessThan(24);
+              expect(run.y, `${name} seed ${seed} size ${burnSize}: a ${run.y} px straight horizontal hole edge`).toBeLessThan(24);
+              expect(corner, `${name} seed ${seed} size ${burnSize}: a ${corner.toFixed(0)} deg corner in the hole edge`).toBeLessThan(80);
+              expect(pts.length, 'the outline is a real outline').toBeGreaterThan(20);
+            }
+          });
+        }
+  });
+
   // Review Focus 2: a 1×1-block box and boxes hanging over each image corner keep coverage,
   // at the tightest sliders (size 0 rim 0) and the widest (size 1 rim 1, transparent)
   const EDGE: RectRegion[] = [

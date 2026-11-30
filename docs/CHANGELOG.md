@@ -16,6 +16,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-30 Change: painted areas only show their highlight while painting or erasing (or when selected).
 - 2026-11-30 Feature: on phones, opening Look moves the box or painted area you're editing above the sheet, so you can see the change.
 - 2026-11-30 Feature: Scratch has a Spread setting for small, tight scratches, and long shapes are scratched along their length.
+- 2026-11-30 Fix: burns on painted areas are organic instead of following the paint's square steps.
 
 ## 0.1.3 (2026-11-30)
 

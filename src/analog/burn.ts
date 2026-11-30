@@ -15,9 +15,11 @@ import type { AnalogSettings, Core } from '../types.ts';
  *  reach) rest on a wavy smoothed envelope that never echoes the box, and a
  *  seeded dipole plus a guaranteed x push make one side reach clearly
  *  further than the other (owner: no mirror symmetry, no egg). Secondaries
- *  are free small polar blobs near the main hole, some merging into it as
- *  bites; brush mains keep the block-distance field so thin strokes stay
- *  thin. Zones inside out: char rim of wildly varying width with an ash lip
+ *  are free small polar blobs near the main hole, merging into it as bites
+ *  (rect patches; painted spots stay clear so their union has no sharp
+ *  junction); brush mains grow from the painted blocks' smooth field, one
+ *  block out, so thin strokes stay thin and no outline follows a 16 px step.
+ *  Zones inside out: char rim of wildly varying width with an ash lip
  *  at the edge (thin and crisp vs thick and crusty with bubbles), a
  *  melted-emulsion stretch inside the scorch band (few-px warp, glossy
  *  smears, blisters — some popped into craters), blotchy heat discolouration,
@@ -56,13 +58,16 @@ type Patch = {
   k: number; // Spread blend: 0 = tightest organic burn containing the box, 1 = full lobed ellipse
   main: Blob;
   secs: Blob[];
-  lam: number; // field-model lobe frequency on the unit circle
-  medLam: number; // field-model medium bump frequency
-  // field model growth
+  // field model growth, all on top of the rounded base
+  sd: Float32Array | null; // signed distance to the smooth base outline
+  nLow: Float32Array | null; // normalised angular lobes, same tables as the box path
+  nMed: Float32Array | null; // normalised angular medium bumps
   pad: number;
   bulge: number; // minimum organic offset, so the edge never echoes the blocks
   lobeAmp: number; // low-frequency lobes of the growth
   medAmp: number; // medium bumps of the growth
+  bayAmp: number; // the rounded base's own swing: a straight side must bend
+  invBay: number; // bay feature scale
 };
 
 const FAR = 1e9;
@@ -119,17 +124,121 @@ function blockDistance(D: Float32Array, cw: number, ch: number, c: Core, canvas:
   }
 }
 
-/** The field model's hole growth beyond the blocks: minimum bulge, seeded
- *  lobes and medium bumps of the angle, fine fbm rags. Always >= 0, so on the
- *  blocks (distance 0) the hole always wins: coverage stays exact. */
+/** One separable box pass of a scalar field (edge-replicated), the smoothing
+ *  half of the brush base. Two of these, one per axis, per pass. */
+function boxField(src: Float32Array, dst: Float32Array, cw: number, ch: number, radius: number, horizontal: boolean): void {
+  const inv = 1 / (2 * radius + 1);
+  if (horizontal) {
+    for (let y = 0; y < ch; y++) {
+      const row = y * cw;
+      let s = 0;
+      for (let d = -radius; d <= radius; d++) s += src[row + Math.min(cw - 1, Math.max(0, d))]!;
+      for (let x = 0; x < cw; x++) {
+        if (x > 0) s += src[row + Math.min(cw - 1, x + radius)]! - src[row + Math.max(0, x - 1 - radius)]!;
+        dst[row + x] = s * inv;
+      }
+    }
+    return;
+  }
+  for (let x = 0; x < cw; x++) {
+    let s = 0;
+    for (let d = -radius; d <= radius; d++) s += src[Math.min(ch - 1, Math.max(0, d)) * cw + x]!;
+    for (let y = 0; y < ch; y++) {
+      if (y > 0) s += src[Math.min(ch - 1, y + radius) * cw + x]! - src[Math.max(0, y - 1 - radius) * cw + x]!;
+      dst[y * cw + x] = s * inv;
+    }
+  }
+}
+
+/** Signed distance (<= 0 inside) to the brush base: two box blurs of the block
+ *  distance field (a triangular kernel, so the level set's curvature is
+ *  continuous), then the level set one block out, swinging with a seeded bay
+ *  noise so a straight painted side cannot leave a straight burn edge.
+ *  Blurring pushes the level set out at corners and the offset leaves every
+ *  block well inside, so each block corner becomes a curve while the base
+ *  still holds every block. */
+function smoothBase(D: Float32Array, sd: Float32Array, cw: number, ch: number, off: number, radius: number, bayAmp: number, invBay: number, seed: number): void {
+  for (let pass = 0; pass < 2; pass++) {
+    boxField(D, sd, cw, ch, radius, true);
+    boxField(sd, D, cw, ch, radius, false);
+  }
+  // the level set's sign, in place; D is the blurred field, free after this
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const i = y * cw + x;
+      const bay = 2 * (0.7 * valueNoise((x + 11.3) * invBay, (y - 7.7) * invBay, seed ^ 0x2c1b3c6d) + 0.3 * valueNoise((x - 4.1) * invBay * 2.7, (y + 5.9) * invBay * 2.7, seed ^ 0x5d3f8a21)) - 1;
+      sd[i] = D[i]! <= off + bayAmp * bay ? -1 : 1;
+    }
+  }
+  // its distance: the sign boundary is the seed set
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const i = y * cw + x;
+      const in0 = sd[i]! < 0;
+      // a base clipped by the canvas is off the field: its border pixels are the
+      // boundary, so they stay hole; an outside border pixel is no seed at all
+      const edge =
+        (in0 && (x === 0 || x === cw - 1 || y === 0 || y === ch - 1)) ||
+        (x > 0 && (sd[i - 1]! < 0) !== in0) ||
+        (x < cw - 1 && (sd[i + 1]! < 0) !== in0) ||
+        (y > 0 && (sd[i - cw]! < 0) !== in0) ||
+        (y < ch - 1 && (sd[i + cw]! < 0) !== in0);
+      D[i] = edge ? 0 : FAR;
+    }
+  }
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const i = y * cw + x;
+      if (D[i] === 0) continue;
+      let v = D[i]!;
+      if (y > 0) {
+        if (D[i - cw]! + 1 < v) v = D[i - cw]! + 1;
+        if (x > 0 && D[i - cw - 1]! + DIAG < v) v = D[i - cw - 1]! + DIAG;
+        if (x < cw - 1 && D[i - cw + 1]! + DIAG < v) v = D[i - cw + 1]! + DIAG;
+      }
+      if (x > 0 && D[i - 1]! + 1 < v) v = D[i - 1]! + 1;
+      D[i] = v;
+    }
+  }
+  for (let y = ch - 1; y >= 0; y--) {
+    for (let x = cw - 1; x >= 0; x--) {
+      const i = y * cw + x;
+      if (D[i] === 0) continue;
+      let v = D[i]!;
+      if (y < ch - 1) {
+        if (D[i + cw]! + 1 < v) v = D[i + cw]! + 1;
+        if (x < cw - 1 && D[i + cw + 1]! + DIAG < v) v = D[i + cw + 1]! + DIAG;
+        if (x > 0 && D[i + cw - 1]! + DIAG < v) v = D[i + cw - 1]! + DIAG;
+      }
+      if (x < cw - 1 && D[i + 1]! + 1 < v) v = D[i + 1]! + 1;
+      D[i] = v;
+    }
+  }
+  for (let i = 0; i < D.length; i++) sd[i] = sd[i]! < 0 ? -D[i]! : D[i]!;
+}
+
+/** Interpolated value of a normalised angular-noise table in direction (dx,dy),
+ *  the same per-bin blend the box path's polar radius uses. */
+function angularAt(t: Float32Array, dx: number, dy: number): number {
+  let f = (Math.atan2(dy, dx) + Math.PI) * (NB / (2 * Math.PI)) - 0.5;
+  let b0 = Math.floor(f);
+  const fr = f - b0;
+  if (b0 < 0) b0 += NB;
+  const b1 = b0 + 1 === NB ? 0 : b0 + 1;
+  return t[b0]! + (t[b1]! - t[b0]!) * fr;
+}
+
+/** The brush hole's growth beyond the rounded base: a minimum bulge, the box
+ *  path's normalised angular lobes and medium bumps, and fine fbm rags. Always
+ *  >= 0, so the hole holds the base (and the base holds every block): coverage
+ *  stays exact. Spread opens the lobes and adds its padding. */
 function grow(x: number, y: number, p: Patch): number {
   const dx = x - p.cx;
   const dy = y - p.cy;
-  const r = Math.hypot(dx, dy) || 1e-3; // the centre is inside the blocks anyway
+  const open = 0.35 + 0.65 * p.k; // Spread 0 keeps small organic lobes, as on boxes
   return (
     p.bulge +
-    p.lobeAmp * valueNoise((p.lam * dx) / r, (p.lam * dy) / r, p.seed ^ 0x71a2bf3) +
-    p.medAmp * valueNoise((p.medLam * dx) / r, (p.medLam * dy) / r, p.seed ^ 0x4f1a3c) +
+    open * (p.lobeAmp * angularAt(p.nLow!, dx, dy) + p.medAmp * angularAt(p.nMed!, dx, dy)) +
     p.main.fineAmp * fbm(x * p.main.invF, y * p.main.invF, p.seed + 13, 3)
   );
 }
@@ -254,17 +363,17 @@ const CYAN = [-0.035, 0.015, 0.055];
  * Burn (plan Task 3): film melting in a projector gate. Per 8-connected hide
  * patch one organically lobed hole showing the backdrop — rect patches as a
  * per-bin polar outline with 2-3 big asymmetric lobes plus 5-8 medium bumps
- * (containment-floored, so it never echoes the box), brush patches as a
- * lobed growth around the blocks — plus 1-3 seeded secondary spots (bites
- * merging into the outline or small separate scorch holes, each with its own
- * rim). Around every hole: a crusty char rim whose width varies wildly along
- * the edge, a melted-emulsion stretch (few-px warp of the photo, glossy
- * smears, blisters — some popped into craters), a scorch band that browns
- * the photo with an irregular, blotchy reach (amber staining, magenta/cyan
- * hints, desaturated grey-brown patches) and a faint warm halo. Every tint
- * fades to exactly the original well inside the canvas. Draws in place on
- * the canvas crop `o` and reads only the erased and softened crop, the
- * settings and the rng, so applyAnalog's detail-independence argument holds.
+ * (containment-floored, so it never echoes the box), brush patches as a lobed
+ * growth from the painted blocks' rounded field — plus 1-3 seeded secondary
+ * spots (bites merging into a box's outline or small separate scorch holes,
+ * each with its own rim). Around every hole: a crusty char rim whose width
+ * varies wildly along the edge, a melted-emulsion stretch (few-px warp of the
+ * photo, glossy smears, blisters — some popped into craters), a scorch band
+ * that browns the photo with an irregular, blotchy reach (amber staining,
+ * magenta/cyan hints, desaturated grey-brown patches) and a faint warm halo.
+ * Every tint fades to exactly the original well inside the canvas. Draws in
+ * place on the canvas crop `o` and reads only the erased and softened crop,
+ * the settings and the rng, so applyAnalog's detail-independence argument holds.
  */
 export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng): void {
   const cw = o.width;
@@ -275,6 +384,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   const [dr, dg, db, da] = backdropRgba(a.backdrop);
   const n = cw * ch;
   const D = new Float32Array(n);
+  const sd = new Float32Array(n); // the brush base's signed distance, rebuilt per patch
   const unionHole = new Uint8Array(n);
   const claim = new Uint8Array(n);
 
@@ -286,6 +396,8 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   const polar = c.hide === null; // rect patches: the polar model; brush: the field model
   const bubbleAmp = 0.8 + 0.6 * a.burnRim;
   const k = a.burnSize;
+  const baseOff = c.b; // the rounded base's level set, one block out (>= 0.75 block)
+  const blurR = Math.max(4, Math.round(0.375 * c.b)); // smooths every block corner into a curve
 
   // five rng draws per patch, top-left first, so renders stay deterministic
   const patches: Patch[] = masks.map((mask) => {
@@ -322,8 +434,10 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     let bulge = 0;
     let lobeAmp = 0;
     let medAmp = 0;
-    let lam = 0;
-    let medLam = 0;
+    let nLow: Float32Array | null = null;
+    let nMed: Float32Array | null = null;
+    let bayAmp = 0;
+    let invBay = 1;
 
     if (polar) {
       // the base ellipse through the box corners (lead round 4): even at
@@ -429,11 +543,18 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         haloBand,
       };
     } else {
-      // field model (brush): round-1 allocator with the roomier burn pad
+      // field model (brush): the painted blocks are rounded into a smooth base
+      // first, so the outline (and its rim, stain, melt and blisters) follows
+      // curves, never the paint's 16 px steps
       const long = Math.max(bx1 - bx0, by1 - by0);
       const short = Math.max(1, Math.min(bx1 - bx0, by1 - by0));
       const S = 0.5 * Math.sqrt(long * short); // patch radius scale
-      const padReq = k * 0.4 * long; // plan: 0.4 × patch long side at 1
+      // the level set sits a whole block out and the blur pushes it a few px
+      // further at every block corner: that reach is reserved before the zones
+      const baseR = baseOff + 0.25 * baseOff + 6;
+      // the base already adds a block of margin on every side, so the Spread
+      // padding only makes up the difference: the footprint does not grow
+      const padReq = Math.max(0, k * 0.4 * long - baseR);
       const room = Math.min(
         mid(canvas.x0, c.core.x0 - padCanvas) ? bx0 : Infinity,
         mid(canvas.y0, c.core.y0 - padCanvas) ? by0 : Infinity,
@@ -442,23 +563,30 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       );
       const R = room === Infinity ? 4 * (S + padReq) + 40 : room;
       const rimW = Math.min(3 + 22 * a.burnRim + 0.12 * a.burnRim * S, (0.3 * R) / 2.05);
-      const organic = 0.62 * R; // the hole's wobble budget: bulge, lobes, rags, then padding
-      bulge = Math.min(0.03 * S + 2, 0.08 * organic);
-      const fineAmp = Math.min(0.05 * S + 2, 0.15 * organic);
-      const share = Math.max(0, Math.min(0.55 * S + 14, organic - bulge - fineAmp));
+      const organic = 0.62 * Math.max(0, R - baseR); // the hole's wobble budget: bulge, bays, lobes, rags, then padding
+      bulge = Math.min(0.02 * S + 1.5, 0.06 * organic);
+      const fineAmp = Math.min(0.07 * S + 2, 0.22 * organic);
+      // a straight base side must bend: the bays share the box path's lobe cap,
+      // so the burn's footprint stays where it was before the base existed
+      const cap = 0.55 * S + 14;
+      bayAmp = 0.25 * baseOff;
+      const share = Math.max(0, Math.min(cap, organic - bulge - fineAmp));
       lobeAmp = 0.78 * share;
       medAmp = 0.22 * share;
       pad = Math.max(0, Math.min(padReq, organic - bulge - fineAmp - share));
-      const soft = Math.max(0, R - 5 - 2.05 * rimW - organic);
-      const holeR = S + k * pad + (bulge + k * (share + fineAmp)) / 2;
+      const soft = Math.max(0, R - 5 - 2.05 * rimW - baseR - organic);
+      const openAmp = (0.35 + 0.65 * k) * (lobeAmp + medAmp);
+      const growMax = bulge + openAmp + fineAmp;
+      const holeR = S + baseR + k * pad + growMax / 2;
       const scorchBand = Math.min(0.75 * soft, scorchOf(holeR, Infinity));
       const haloBand = Math.max(0, Math.min(soft - scorchBand, 0.07 * holeR + 3));
-      lam = fLow + 0.3;
-      medLam = 0.9 + 0.9 * fMed;
+      nLow = angularNoise(fLow, seed ^ 0x71a2bf3);
+      nMed = angularNoise(fMed, seed ^ 0x3c9c2f7d);
+      invBay = 1 / Math.max(34, 0.9 * S + 24);
       main = {
         cx, cy, seed, r: null, containS: null, fineAmp,
-        invF: 1 / Math.min(26, Math.max(8, 0.14 * S + 6)),
-        reach: k * pad + bulge + share + fineAmp + 2,
+        invF: 1 / Math.max(6, Math.min(16, 0.09 * S + 5)),
+        reach: baseR + k * pad + growMax + 2,
         rimW,
         invM: 1 / Math.max(10, 0.35 * holeR),
         invBs: 1 / Math.min(14, Math.max(6, rimW * 1.3)),
@@ -485,7 +613,10 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     for (let s = 0; s < nSec; s++) {
       const sSeed = rng.randrange(0x7fffffff);
       const ang = 2 * Math.PI * rng.random();
-      const distF = 0.5 + 0.9 * rng.random(); // < 1 → bites at the outline; > 1 → separate
+      // a rect spot inside the outline merges as a bite; on the rounded brush
+      // base a bite leaves a sharp junction in the union, so painted spots stay
+      // clear of the main hole and read as their own little burns
+      const distF = polar ? 0.5 + 0.9 * rng.random() : 1.25 + 0.45 * rng.random();
       const sRf = 0.05 + 0.06 * rng.random();
       const A2 = 0.3 + 0.25 * rng.random();
       const rimF = 0.45 + 0.3 * rng.random();
@@ -533,16 +664,22 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       });
     }
 
-    return { mask, bx0, by0, bx1, by1, cx, cy, seed, polar, k, main, secs, lam, medLam, pad, bulge, lobeAmp, medAmp };
+    return { mask, bx0, by0, bx1, by1, cx, cy, seed, polar, k, main, secs, sd: polar ? null : sd, nLow, nMed, pad, bulge, lobeAmp, medAmp, bayAmp, invBay };
   });
+
+  /** Load one patch's field into the shared buffers (both phases need it). */
+  const loadField = (p: Patch): void => {
+    if (p.polar) return;
+    blockDistance(D, cw, ch, c, canvas, p);
+    smoothBase(D, p.sd!, cw, ch, baseOff, blurR, p.bayAmp, p.invBay, p.seed);
+  };
 
   /** Signed px distance from a blob's hole edge (<= 0 inside the hole). */
   const distAt = (x: number, y: number, i: number, p: Patch, b: Blob): number => {
     if (b.r === null) {
-      // the field model: lobes, rags and padding all scale with Spread, the
-      // bulge keeps the minimum organic offset at 0
-      const g = p.bulge + p.k * (grow(x, y, p) - p.bulge);
-      return D[i] - (p.k * p.pad + g) * edgeFade(x, y, cw, ch);
+      // the smooth base is the bays' floor; lobes, rags and Spread grow outward
+      // from it, and edgeFade collapses only the growth on the canvas ring
+      return p.sd![i]! - (p.k * p.pad + grow(x, y, p)) * edgeFade(x, y, cw, ch);
     }
     const dx = x - b.cx;
     const dy = y - b.cy;
@@ -581,7 +718,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   // blob's rim, scorch or halo can never tint another blob's hole (coverage:
   // those pixels must stay the exact backdrop colour)
   for (const p of patches) {
-    if (!p.polar) blockDistance(D, cw, ch, c, canvas, p);
+    loadField(p);
     for (const b of [p.main, ...p.secs]) {
       const [x0, y0, x1, y1] = bandOf(b, p, b.reach);
       for (let y = y0; y < y1; y++) {
@@ -828,7 +965,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
 
   // phase 2: every blob of every patch, main first then its secondaries
   for (const p of patches) {
-    if (!p.polar) blockDistance(D, cw, ch, c, canvas, p);
+    loadField(p);
     for (const b of [p.main, ...p.secs]) drawBlob(p, b);
   }
 }
