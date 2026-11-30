@@ -18,6 +18,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-30 Feature: Scratch has a Spread setting for small, tight scratches, and long shapes are scratched along their length.
 - 2026-11-30 Fix: burns on painted areas are organic instead of following the paint's square steps.
 - 2026-11-30 Change: Burn and Tear holes are always Dark; the Backdrop setting is gone (owner request).
+- 2026-11-30 Fix: a real favicon (ICO + 32 px PNG) so Safari and older browsers show the icon in tabs; the SVG one stays for the rest.
 
 ## 0.1.3 (2026-11-30)
 
