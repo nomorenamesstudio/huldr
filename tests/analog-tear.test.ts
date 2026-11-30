@@ -253,3 +253,125 @@ describe('Review Focus 3 — transparent backdrop', () => {
     }
   });
 });
+
+describe('roughness changes the rip itself, not just its tone', () => {
+  // Flat mid-grey photo on the Dark backdrop: the surface under the print is
+  // near black, the paper band is near white and the photo is neither, so both
+  // measurements read straight off the rendered pixels — no engine internals.
+  const Rw = 640;
+  const Rh = 480;
+  const flat: Img = { width: Rw, height: Rh, data: new Uint8ClampedArray(Rw * Rh * 4) };
+  for (let i = 0; i < Rw * Rh; i++) {
+    flat.data[i * 4] = 128;
+    flat.data[i * 4 + 1] = 128;
+    flat.data[i * 4 + 2] = 128;
+    flat.data[i * 4 + 3] = 255;
+  }
+  // a box with room around it, so the tear's own shape is not clipped by the canvas
+  const RIP: RectRegion = { id: 1, kind: 'rect', x: 240, y: 195, w: 160, h: 90, analog: 'tear' };
+
+  const luma = (img: Img, x: number, y: number): number => {
+    const p = (y * img.width + x) * 4;
+    return 0.299 * img.data[p]! + 0.587 * img.data[p + 1]! + 0.114 * img.data[p + 2]!;
+  };
+
+  /** Perimeter of the hole's outer outline ÷ perimeter of its convex hull. */
+  function holeOutlineRatio(img: Img, r: Rect): number {
+    const cw = r.x1 - r.x0;
+    const chh = r.y1 - r.y0;
+    const dark = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < cw && y < chh && luma(img, r.x0 + x, r.y0 + y) < 100;
+    // one open + one close: the paper lip's dithered fibres are 1 px specks, and
+    // the outline we compare must be the tear's shape, not pixel noise on it
+    const er = new Uint8Array(cw * chh);
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++) {
+        let all = 1;
+        for (let j = -1; j <= 1 && all === 1; j++) for (let k = -1; k <= 1 && all === 1; k++) if (!dark(x + k, y + j)) all = 0;
+        er[y * cw + x] = all;
+      }
+    const dilated = new Uint8Array(cw * chh);
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++) {
+        let any = 0;
+        for (let j = -1; j <= 1 && any === 0; j++) for (let k = -1; k <= 1 && any === 0; k++) if (er[Math.min(chh - 1, Math.max(0, y + j)) * cw + Math.min(cw - 1, Math.max(0, x + k))]) any = 1;
+        dilated[y * cw + x] = any;
+      }
+    const solid = new Uint8Array(cw * chh);
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++) {
+        let all = 1;
+        for (let j = -1; j <= 1 && all === 1; j++) for (let k = -1; k <= 1 && all === 1; k++) if (!dilated[Math.min(chh - 1, Math.max(0, y + j)) * cw + Math.min(cw - 1, Math.max(0, x + k))]) all = 0;
+        solid[y * cw + x] = all;
+      }
+    const inSolid = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < cw && y < chh && solid[y * cw + x] === 1;
+    let per = 0;
+    const pts: [number, number][] = [];
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++) {
+        if (!inSolid(x, y)) continue;
+        pts.push([x, y]);
+        if (!inSolid(x - 1, y)) per++;
+        if (!inSolid(x + 1, y)) per++;
+        if (!inSolid(x, y - 1)) per++;
+        if (!inSolid(x, y + 1)) per++;
+      }
+    expect(pts.length).toBeGreaterThan(0);
+    // convex hull (monotone chain) of the hole's pixels
+    const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o: [number, number], a: [number, number], b: [number, number]): number => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lower: [number, number][] = [];
+    for (const q of sorted) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, q) <= 0) lower.pop();
+      lower.push(q);
+    }
+    const upper: [number, number][] = [];
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const q = sorted[i]!;
+      while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, q) <= 0) upper.pop();
+      upper.push(q);
+    }
+    const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+    let hullPer = 0;
+    for (let i = 0; i < hull.length; i++) {
+      const a = hull[i]!;
+      const b = hull[(i + 1) % hull.length]!;
+      hullPer += Math.hypot(a[0] - b[0], a[1] - b[1]);
+    }
+    expect(hullPer).toBeGreaterThan(0);
+    return per / hullPer;
+  }
+
+  /** Pixels of exposed paper (peel band, lip, fibres) outside the hidden box. */
+  function paperPixels(img: Img, r: Rect): number {
+    const hide = hidePixels(RIP, Rw, Rh);
+    let paper = 0;
+    for (let y = r.y0; y < r.y1; y++)
+      for (let x = r.x0; x < r.x1; x++) {
+        if (hide[y * Rw + x] !== 0) continue;
+        const p = (y * Rw + x) * 4;
+        if (img.data[p + 3] === 255 && luma(img, x, y) > 190) paper++;
+      }
+    return paper;
+  }
+
+  function metrics(seed: number, tearRough: number): { ratio: number; paper: number } {
+    const { image, dirty } = renderTear(flat, RIP, seed, { backdrop: 'dark', tearRough });
+    expect(dirty.length).toBe(1);
+    const r = dirty[0]!;
+    return { ratio: holeOutlineRatio(image, r), paper: paperPixels(image, r) };
+  }
+
+  for (const seed of [1, 2, 3]) {
+    it(`seed ${seed}: a violent rip's outline is at least 25% more ragged and its paper band at least 1.8× wider`, () => {
+      const clean = metrics(seed, 0);
+      const mid = metrics(seed, 0.5);
+      const violent = metrics(seed, 1);
+      expect(violent.ratio, `outline perimeter/hull: clean ${clean.ratio.toFixed(2)}, violent ${violent.ratio.toFixed(2)}`).toBeGreaterThanOrEqual(clean.ratio * 1.25);
+      expect(violent.paper, `exposed paper px: clean ${clean.paper}, violent ${violent.paper}`).toBeGreaterThanOrEqual(clean.paper * 1.8);
+      // in between it scales: more paper and more raggedness than the clean rip
+      expect(mid.paper).toBeGreaterThan(clean.paper);
+      expect(mid.paper).toBeLessThan(violent.paper);
+      expect(mid.ratio).toBeGreaterThan(clean.ratio);
+    });
+  }
+});

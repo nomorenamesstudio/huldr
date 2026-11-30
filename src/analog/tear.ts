@@ -1,28 +1,42 @@
 /**
  * Tear: a piece containing the hidden area has been torn off the print.
  *
- * One torn area per 8-connected patch (`patchesOf(c)`, top-left first, same
- * rng order: one noise seed per patch). The outline (`tornMask`) is ripped
- * paper, not a cloud: 5–9 vertices at seeded angles around the patch (radius
- * = the corner ellipse × 1.0–1.4, spread scaled by `tearRough`), joined by
- * long straight-ish runs (the exact radius along each chord, plus a slight
- * seeded bow), with medium multi-octave jaggedness and a fine tooth on top.
- * It is floored by the smooth containment envelope, so coverage stays exact
- * and the outline never echoes the box; near an image edge it sweeps out
- * past that border, so the piece is torn off the edge. Pixels are tested
- * against it directly, so the outline can never self-overlap or show a
- * straight canvas cut. Inside → `backdropRgba(a.backdrop)`.
+ * `tearRough` is the whole story of the rip: 0 is a fairly clean tear (a few
+ * long runs, a slight bow, a fine tooth, a narrow peel band) and 1 is a
+ * violent one (up to 12 runs, deep bays, 11–15 px jaggedness at two scales,
+ * a wide stepped peel band, long fibres, forking cracks). Everything in
+ * between scales linearly with it.
+ *
+ * The outline (`tornMask`) is ripped paper: 5–12 vertices at seeded angles
+ * around the patch (radius = the corner ellipse × 1.0–1.4, count and spread
+ * scaled by `tearRough`), joined by eased runs (a chord would sag back onto
+ * the box and echo its rectangle, which reads as a cut-out), with jaggedness
+ * at two scales, a seeded bow and a fine tooth on top. All of it is sampled
+ * on circles around the patch, so it is periodic around the outline and its
+ * features stay real px at any photo size. At high roughness deep bays bite
+ * below the smooth containment envelope, down to containment itself. The
+ * envelope floor otherwise holds, so coverage stays exact; near an image edge
+ * the outline sweeps out past that border, so the piece is torn off the edge.
+ * Pixels are tested against it directly, so the outline can never self-overlap
+ * or show a straight canvas cut. Inside → `backdropRgba(a.backdrop)` with
+ * fine texture (the surface under the print), never flat; the texture and the
+ * shadow fade out before the hide area, whose pixels must stay exactly the
+ * backdrop — otherwise the box would show as a straight edge in the hole.
  *
  * Around the tear: on the photo side the emulsion has peeled off in an
- * uneven white paper band (width 0–20 px in long runs along the edge, a
- * ragged fibrous boundary towards the photo, fibre streaks along the edge
- * direction), plus the thin paper lip inside the hole edge with stray fibres
- * crossing into the gap. Thin emulsion cracks branch from the edge into the
- * photo: 1–2 px random walks, 5–40 px, occasionally forking, each an
- * exposed-paper hairline with a faint dark line beside it, a few per 100 px
- * of edge, denser at `tearRough` 1. The torn-paper lip and the lifted
- * emulsion edge are shaded with `shade`; on White/Dark a soft shadow falls
- * inside the hole, offset 3–6 px down-right like the fixed top-left light
+ * uneven paper band — long runs of peel, a narrower second layer where the
+ * print split, cream-to-grey tonal streaks along the tear, a brighter core
+ * right at the emulsion edge, a dark broken hairline for the film's
+ * cross-section and a highlight where the lifted emulsion curls towards the
+ * light. Inside the hole edge is a thin paper lip with its own fibres; at
+ * `tearRough` ≥ 0.5 long (8–25 px) curved fibres stick out into the gap and
+ * throw hairlines of shadow onto the surface. Thin emulsion cracks branch
+ * from the edge into the photo: 1–2 px random walks, 5–50 px, forking more
+ * often as roughness rises, each an exposed-paper hairline with a faint dark
+ * line beside it, a few per 100 px of edge. The torn-paper lip and the
+ * lifted emulsion edge are shaded with `shade`; on White/Dark a contact
+ * shadow falls inside the hole — darkest and widest right at the torn edge,
+ * offset 3–6 px down-right like the fixed top-left light
  * (never on Transparent). Everything drawn outside the hole fades to
  * exactly zero before a canvas side that is not an image side. Nothing reads
  * pre-erase pixels inside the core: `o` is already erased + softened, and
@@ -45,23 +59,33 @@ import { patchesOf } from './patches.ts';
 const PAPER: readonly [number, number, number] = [242, 238, 228];
 /** canvas inset so the torn area never touches a canvas border that isn't an image border (band + shadow). */
 const CANVAS_MARGIN = 12;
-const BORDER_MIN = 2; // paper lip inside the hole edge: width bounds, px
+const BORDER_MIN = 3; // paper lip inside the hole edge: width bounds, px
 const BORDER_MAX = 6;
-const SHADOW_SOFT = 13; // the hole shadow fades over this, past its 3–6 px offset
+const SHADOW_SOFT = 15; // the hole shadow fades over this, past its 3–6 px offset
 const RIDGE = 3; // px inside the hole edge: the torn-paper lip ridge
 const LIFT = 5.5; // px past the band edge: the lifted emulsion edge
-const FIBRE_REACH = 3; // stray fibres crossing into the gap
-const BAND_MAX = 20; // widest the peel band gets, px
-const FRINGE = 2.3; // ragged fibrous fringe past the band edge, px
-const CRACK_DARK = 0.22; // faint dark seam beside a crack: the wall away from the light
+const BAND_MIN = 8; // peel band at tearRough 0: a narrow strip, px
+const BAND_MAX = 30; // and at 1: a wide, very uneven one, px
+const SPLIT_MAX = 9; // the second peel layer reaches this much further, px
+const FRINGE = 2; // ragged fibrous fringe past the band edge, px
+const CRACK_DARK = 0.2; // faint dark seam beside a crack: the wall away from the light
 /** patch bbox within this share of the image short side of an edge → edge-to-edge. */
 const NEAR_EDGE = 0.15;
 
 const BINS = 1440; // angular resolution of the outline (0.25° per bin)
-const TOOTH = 1.5; // fine irregular tooth along the edge, px, never long spikes
-/** medium edge jaggedness, px: multi-octave, scaled by `tearRough`. */
-const JAG_BASE = 1.5;
-const JAG_SPAN = 5.5;
+const TOOTH = 1.1; // fine irregular tooth along the edge, px, never long spikes
+const TOOTH_WAVELENGTH = 4.5; // px between tooth features
+/** edge jaggedness, px: JAG_BASE at tearRough 0, + JAG_SPAN at 1, in two scales. */
+const JAG_BASE = 3;
+const JAG_SPAN = 11;
+const JAG_WAVELENGTH = 55; // px between the long jags
+const JAG2_SPAN = 4;
+const JAG2_WAVELENGTH = 14; // px between the shorter ones
+/** deep bays bitten out of the tear path at roughness 1, px and px apart. */
+const NOTCH_DEPTH = 30;
+const NOTCH_WAVELENGTH = 34;
+/** how far a bay may cut below the smooth envelope, px (containment still holds it). */
+const BAY_BELOW = 15;
 /** vertex radii: the corner ellipse × (1 .. 1 + VERTEX_SPAN × spread); spread grows with `tearRough`. */
 const VERTEX_SPAN = 0.4;
 /** angular blend (bins) where a near-edge tear sweeps out to the image border. */
@@ -138,11 +162,12 @@ function blurBins(v: Float32Array, k: number): Float32Array {
  * The torn area of one patch, as a radius per angle around the patch centre,
  * tested per pixel (no polygon fill, so no self-overlap artefacts).
  *
- * The outline is a ripped-paper polygon: 5–9 vertices at seeded angles
+ * The outline is a ripped-paper polygon: 5–12 vertices at seeded angles
  * (radius = max(ellipse through the patch bbox corners, containment
  * envelope) × 1.0–1.4 seeded), joined by long runs whose radius is computed
- * exactly along each chord (a straight line in image space, bowed a few px),
- * plus medium multi-octave jaggedness and a fine tooth. Then:
+ * exactly along each chord (a straight line in image space, bowed), plus
+ * jaggedness at two scales, deep notches at high roughness, and a fine tooth.
+ * Then:
  * - containment: floored per bin by the smooth envelope over the farthest
  *   patch pixels (≥ containment everywhere, so linear interpolation between
  *   bins can't dip below it; the per-pixel test re-checks containment);
@@ -194,35 +219,40 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
   const imgL = canvas.x0 === 0, imgR = canvas.x1 === W, imgT = canvas.y0 === 0, imgB = canvas.y1 === H;
   const nearPx = NEAR_EDGE * Math.min(W, H);
 
-  // --- vertices: 5–9 seeded angles, radii from the corner ellipse × 1.0–1.4 ---
+  // --- vertices: 5–12 seeded angles, radii from the corner ellipse × 1.0–1.4 ---
   const prng = new Rng(nseed);
-  // bigger torn areas get more vertices, so no single run is hundreds of px long
+  // bigger torn areas get more vertices, so no single run is hundreds of px long;
+  // roughness adds more, so a violent rip changes direction far more often
   const perim = 2 * Math.PI * Math.sqrt((a * a + b * b) / 2);
-  const nv = clamp(5 + Math.round(perim / 280), 5, 9);
+  const nv = clamp(5 + Math.round(perim / 280) + Math.round(3 * tearRough), 5, 12);
   const step = (2 * Math.PI) / nv;
-  const spread = 0.25 + 0.75 * tearRough; // vertex spread and jaggedness grow with rough
+  const spread = 0.2 + 0.8 * tearRough; // vertex spread grows with rough
   const vTh: number[] = [];
   const vR: number[] = [];
   const vBow: number[] = [];
   const vBin: number[] = [];
   for (let k = 0; k < nv; k++) {
-    const th = (k + (prng.random() * 2 - 1) * 0.32) * step;
+    const th = (k + (prng.random() * 2 - 1) * (0.12 + 0.2 * tearRough)) * step;
     const co = Math.cos(th);
     const si = Math.sin(th);
     const bn = binOf(co, si);
     const ell = 1 / (Math.sqrt((co / a) ** 2 + (si / b) ** 2) || 1e-9);
     vTh.push(th);
-    vR.push(Math.max(ell, env[bn]!) * (1 + VERTEX_SPAN * spread * prng.random()));
-    vBow.push((prng.random() * 2 - 1) * 6); // each run bows a few px, never a spike
+    vR.push(Math.max(ell * 0.85, env[bn]!) * (1 + VERTEX_SPAN * spread * prng.random()));
+    vBow.push((prng.random() * 2 - 1) * (3.5 + 7 * tearRough)); // each run bows, never a spike
     vBin.push(bn);
   }
-  // per-bin chord lookup: bins from vertex k to vertex k+1 sit on chord k
+  // per-bin run lookup: bins from vertex k to vertex k+1 sit on run k
   const chordOf = new Int32Array(BINS);
+  const spanOf = new Int32Array(BINS);
   for (let k = 0; k < nv; k++) {
     const b0 = vBin[k]!;
     const b1 = vBin[(k + 1) % nv]!;
     const span = (b1 - b0 + BINS) % BINS;
-    for (let j = 0; j < span; j++) chordOf[(b0 + j) % BINS] = k;
+    for (let j = 0; j < span; j++) {
+      chordOf[(b0 + j) % BINS] = k;
+      spanOf[(b0 + j) % BINS] = span;
+    }
   }
 
   const ampJag = JAG_BASE + JAG_SPAN * tearRough;
@@ -234,25 +264,20 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
   for (let bn = 0; bn < BINS; bn++) {
     const th = ((bn + 0.5) / BINS) * 2 * Math.PI;
     const co = Math.cos(th), si = Math.sin(th);
-    // exact radius along the chord: ray from the centre vs the vertex segment
+    // radius along the run: eased between the two vertices (a torn edge curves;
+    // a straight chord would sag onto the box and echo its rectangle)
     const k = chordOf[bn]!;
     const kn = (k + 1) % nv;
-    const p0x = Math.cos(vTh[k]!) * vR[k]!;
-    const p0y = Math.sin(vTh[k]!) * vR[k]!;
-    const p1x = Math.cos(vTh[kn]!) * vR[kn]!;
-    const p1y = Math.sin(vTh[kn]!) * vR[kn]!;
-    const ex = p1x - p0x;
-    const ey = p1y - p0y;
-    const denom = co * ey - si * ex;
-    let rr: number;
-    if (Math.abs(denom) < 1e-9) rr = Math.max(vR[k]!, vR[kn]!);
-    else {
-      const t = clamp((p0x * si - p0y * co) / denom, 0, 1); // position along the chord
-      rr = (p0x * ey - p0y * ex) / denom + vBow[k]! * Math.sin(Math.PI * t);
-    }
-    // medium jaggedness sampled by arc length: real px features at any photo size
-    const arc = ((bn + 0.5) / BINS) * 2 * Math.PI * env[bn]!;
-    jag[bn] = (fbm(arc * 0.055, 4.7, nseed ^ 0x4d4d, 3) - 0.5) * 2 * ampJag;
+    const b0 = vBin[k]!;
+    const runT = clamp((((bn - b0 + BINS) % BINS) + 0.5) / (spanOf[bn]! || 1), 0, 1);
+    const ease = runT * runT * (3 - 2 * runT);
+    const rr = vR[k]! * (1 - ease) + vR[kn]! * ease + vBow[k]! * Math.sin(Math.PI * runT);
+    // jaggedness at two scales, sampled on the circle of the local radius: periodic
+    // around the outline, and its features stay real px at any photo size
+    const ring = env[bn]!;
+    jag[bn] =
+      (valueNoise(co * (ring / JAG_WAVELENGTH) + 4.7, si * (ring / JAG_WAVELENGTH) - 2.3, nseed ^ 0x4d4d) - 0.5) * 2 * ampJag +
+      (valueNoise(co * (ring / JAG2_WAVELENGTH) - 1.9, si * (ring / JAG2_WAVELENGTH) + 6.1, nseed ^ 0x2e2e) - 0.5) * 2 * JAG2_SPAN * tearRough;
     r[bn] = Math.max(env[bn]!, rr);
     // distance along the ray to an image border that is also a canvas border
     let t = Infinity;
@@ -273,11 +298,22 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
   }
   const cutW = blurBins(cut, CUT_BLEND);
   for (let bn = 0; bn < BINS; bn++) {
+    const th = ((bn + 0.5) / BINS) * 2 * Math.PI;
+    const co = Math.cos(th);
+    const si = Math.sin(th);
     const w = smoothstep(cutW[bn]! * 2); // full sweep where the edge is clearly near
     const target = Math.min(toImg[bn]! + EDGE_OVERSHOOT, lim[bn]! - 1);
     if (w > 0 && target > r[bn]!) r[bn] = r[bn]! + (target - r[bn]!) * w;
-    // jaggedness on top of everything, floored by the envelope, capped by the canvas fit
-    r[bn] = Math.max(env[bn]!, Math.min(r[bn]! + jag[bn]!, lim[bn]!));
+    // deep bays bitten out of the path: the violent rip's notches, which may cut
+    // below the smooth envelope (only containment still holds them). Not under an
+    // edge sweep — there the piece is torn off the border, not bitten into.
+    const ring = env[bn]!;
+    const notch = smoothstep((valueNoise(co * (ring / NOTCH_WAVELENGTH), si * (ring / NOTCH_WAVELENGTH) + 8.1, nseed ^ 0x7a7a) - 0.5) * 2.6);
+    const bay = NOTCH_DEPTH * tearRough * notch * Math.max(0, 1 - 2 * w);
+    const floor = bay > 0 ? Math.max(contain[bn]!, env[bn]! - BAY_BELOW * tearRough) : env[bn]!;
+    if (bay > 0) r[bn] = Math.max(floor, r[bn]! - bay);
+    // jaggedness on top of everything, floored, capped by the canvas fit
+    r[bn] = Math.max(floor, Math.min(r[bn]! + jag[bn]!, lim[bn]!));
     r[bn] = Math.max(contain[bn]!, r[bn]!);
   }
 
@@ -293,9 +329,8 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
       const fr = f - Math.floor(f);
       const rr = r[b0]! * (1 - fr) + r[b1]! * fr;
       const cc = Math.max(contain[b0]!, contain[b1]!);
-      // fine tooth, by arc position so its size is the same at every radius
-      const arc = (Math.atan2(dy, dx) + Math.PI) * rr;
-      const tooth = (valueNoise(arc * 0.35, 5.5, nseed ^ 0x1f1f) - 0.5) * 2 * TOOTH;
+      // fine tooth: a 2D field in px, so its size is the same at every radius
+      const tooth = (valueNoise(dx / TOOTH_WAVELENGTH, dy / TOOTH_WAVELENGTH, nseed ^ 0x1f1f) - 0.5) * 2 * TOOTH;
       if (Math.hypot(dx, dy) <= Math.max(cc, rr + tooth)) m[y * cw + x] = 1;
     }
   }
@@ -394,16 +429,6 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     const torn = tornMask(info, tearRough, nseed, cw, ch, canvas, W, H);
     for (const idx of info.pixels) torn[idx] = 1; // belt & braces
 
-    // --- fill backdrop ---
-    for (let i = 0; i < n; i++) {
-      if (torn[i] === 0) continue;
-      const p = i * 4;
-      data[p] = br;
-      data[p + 1] = bg;
-      data[p + 2] = bb;
-      data[p + 3] = ba;
-    }
-
     // --- boundary distances; origins give an along-edge coordinate ---
     const insideSeed = new Uint8Array(n);
     const outsideSeed = new Uint8Array(n);
@@ -413,20 +438,52 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     }
     const distInside = bfsDist(outsideSeed, cw, ch).d; // inside px → distance to outside
     const { d: distOutside, o: origin } = bfsDist(insideSeed, cw, ch);
+    // hide pixels must stay exactly the backdrop, so the surface texture and the
+    // shadow fade to nothing before that flat area: no box-shaped edge in the hole
+    const distHide = bfsDist(info.mask, cw, ch).d;
+    const openAir = (i: number): number => smoothstep((Math.min(distHide[i]!, 14) - 2) / 12);
 
-    const borderWidthAt = (x: number, y: number): number => BORDER_MIN + (BORDER_MAX - BORDER_MIN) * fbm(x * 0.15 + 41.7, y * 0.15 - 13.2, nseed ^ 0x2b, 2);
-    // fibres clump: bare sections and fibre-rich sections, not an even scatter
-    const fibreCluster = (x: number, y: number): number => fbm(x * 0.05, y * 0.05, nseed ^ 0xaa, 2);
+    // the lip frays along its edge: smoothly at a clean rip, into fibres at a violent one
+    const borderWidthAt = (x: number, y: number): number =>
+      BORDER_MIN +
+      (BORDER_MAX - BORDER_MIN) * fbm(x * 0.09 + 41.7, y * 0.09 - 13.2, nseed ^ 0x2b, 2) +
+      (fbm(x * 0.7, y * 0.7, nseed ^ 0x2c, 1) - 0.5) * 2 * 2.8 * tearRough;
 
-    // --- soft shadow inside the hole, offset 3–6 px down-right like the top-left light ---
+    // --- fill backdrop: the surface the print sits on, finely textured, never flat ---
+    for (let i = 0; i < n; i++) {
+      if (torn[i] === 0) continue;
+      const p = i * 4;
+      if (!transparent) {
+        const x = i % cw;
+        const y = (i - x) / cw;
+        // ±3–5 levels of grain and a slow mottle: a surface, not a colour fill
+        const t = ((valueNoise(x * 0.9, y * 0.9, nseed ^ 0x6d) - 0.5) * 7 + (fbm(x * 0.05, y * 0.05, nseed ^ 0x6e, 2) - 0.5) * 5) * openAir(i);
+        data[p] = clamp(Math.round(br + t), 0, 255);
+        data[p + 1] = clamp(Math.round(bg + t), 0, 255);
+        data[p + 2] = clamp(Math.round(bb + t), 0, 255);
+      } else {
+        data[p] = br;
+        data[p + 1] = bg;
+        data[p + 2] = bb;
+      }
+      data[p + 3] = ba;
+    }
+
+    // --- contact shadow inside the hole, offset 3–6 px down-right like the
+    // top-left light: the print sits on the surface, so it is darkest and
+    // widest right along the torn edge ---
     if (!transparent) {
-      const shadowDark = a.backdrop === 'dark' ? 0.5 : 0.38; // the dark surface needs more to read as depth
+      const shadowDark = a.backdrop === 'dark' ? 0.6 : 0.42; // the dark surface needs more to read as depth
       const kOff = 3 + prng.randrange(4);
       for (let i = 0; i < n; i++) {
         if (torn[i] === 0) continue; // shadow lands on backdrop inside
         if (hideMask[i] !== 0 || info.mask[i] !== 0) continue; // hide pixels stay pure
         const x = i % cw;
         const y = (i - x) / cw;
+        // the paper lip covers the very edge; the shadow of the print starts
+        // where the surface becomes visible and is darkest right there
+        const past = distInside[i]! - borderWidthAt(x, y);
+        if (past <= 0.5) continue;
         const qx = x - kOff;
         const qy = y - kOff;
         let s: number;
@@ -435,10 +492,11 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
           s = (qx < 0 && !imgL) || (qy < 0 && !imgT) || (qx >= cw && !imgR) || (qy >= ch && !imgB) ? 1 : 0;
         } else {
           const qi = qy * cw + qx;
-          s = torn[qi] === 0 ? 1 : Math.max(0, 1 - distInside[qi]! / SHADOW_SOFT);
+          s = torn[qi] === 0 ? 1 : Math.max(0, 1 - Math.max(0, distInside[qi]! - borderWidthAt(qx, qy)) / SHADOW_SOFT);
         }
         if (s <= 0) continue;
-        const k = 1 - shadowDark * s * s;
+        const contact = Math.max(0, 1 - past / 4.5);
+        const k = 1 - shadowDark * openAir(i) * Math.min(1, s * (s + 0.55 * contact * contact));
         const p = i * 4;
         data[p] = clamp(Math.round(data[p]! * k), 0, 255);
         data[p + 1] = clamp(Math.round(data[p + 1]! * k), 0, 255);
@@ -446,7 +504,8 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       }
     }
 
-    // --- paper-white lip inside the hole edge + stray fibres into the gap (paper, opaque) ---
+    // --- the torn paper's edge inside the hole: a thin lift of paper whose
+    // underside breaks up into fibre ends, never a clean white outline ---
     const paperSet = new Uint8Array(n); // pixels that are paper → get ridge shading
     for (let i = 0; i < n; i++) {
       if (torn[i] === 0) continue;
@@ -454,59 +513,163 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       const y = (i - x) / cw;
       const di = distInside[i]!;
       const bw = borderWidthAt(x, y);
-      const fibre = (fbm((x + canvas.x0) * 0.6, (y + canvas.y0) * 0.6, nseed ^ 0x77, 2) - 0.5) * 14;
+      const tone = clamp((fbm((x + canvas.x0) * 0.5, (y + canvas.y0) * 0.5, nseed ^ 0x77, 2) - 0.5) * 2.4, -1, 1) * 8;
       if (di <= bw + 0.5) {
-        putPx(data, cw, ch, x, y, clamp(Math.round(PAPER[0] + fibre), 0, 255), clamp(Math.round(PAPER[1] + fibre), 0, 255), clamp(Math.round(PAPER[2] + fibre), 0, 255), 255);
+        putPx(data, cw, ch, x, y, clamp(Math.round(PAPER[0] + tone), 0, 255), clamp(Math.round(PAPER[1] + tone), 0, 255), clamp(Math.round(PAPER[2] + tone), 0, 255), 255);
         paperSet[i] = 1;
-      } else if (di <= bw + 1.5 && hideMask[i] === 0 && info.mask[i] === 0 && fibre > 2) {
-        // soft, feathered outer side of the paper strip: sparse paper pixels fading into the gap
-        putPx(data, cw, ch, x, y, PAPER[0], PAPER[1], PAPER[2], 255);
+      } else if (di <= bw + 1.7 && hideMask[i] === 0 && info.mask[i] === 0) {
+        // the last pixel is a dither of fibre ends instead of a hard line
+        const cov = clamp((fbm((x + canvas.x0) * 1.3 + 3.3, (y + canvas.y0) * 1.3 - 5.1, nseed ^ 0x99, 2) - 0.15) * 2.2, 0, 1);
+        const p = i * 4;
+        for (let chn = 0; chn < 3; chn++) data[p + chn] = clamp(Math.round(data[p + chn]! + (PAPER[chn] + tone - data[p + chn]!) * cov), 0, 255);
+        data[p + 3] = 255;
         paperSet[i] = 1;
-      } else if (di <= bw + FIBRE_REACH + 0.5 && hideMask[i] === 0 && info.mask[i] === 0) {
-        // stray fibres draping into the gap, varied length; never on a hide pixel
-        const f2 = fbm((x + canvas.x0) * 0.9 + 3.3, (y + canvas.y0) * 0.9 - 5.1, nseed ^ 0x99, 2);
-        if (f2 > 0.62 && di <= bw + 0.5 + FIBRE_REACH * (f2 - 0.62) * 5 && fibreCluster(x, y) > 0.4) {
-          putPx(data, cw, ch, x, y, PAPER[0], PAPER[1], PAPER[2], 255);
-          paperSet[i] = 1;
-        }
       }
     }
 
-    // --- white peel band on the photo side + fibrous fringe at its outer edge ---
+    // --- the exposed paper core on the photo side: an uneven peel band, not a
+    // flat white strip. Long runs of peel, a narrower second layer where the
+    // print split, cream-to-grey streaks along the tear, and a brighter core
+    // right at the emulsion edge where the fresh paper catches the light ---
     const bandSet = new Uint8Array(n);
-    const bwArr = new Float32Array(n); // band width per pixel: the lift ridge sits at its outer edge
+    const bwArr = new Float32Array(n); // outer edge of the peel: the lift ridge sits there
+    const bw0 = BAND_MIN + (BAND_MAX - BAND_MIN) * tearRough;
+    const reach = bw0 + SPLIT_MAX * tearRough + FRINGE * (1 + 2 * tearRough) + 2;
     for (let i = 0; i < n; i++) {
       const d = distOutside[i]!;
-      if (d <= 0 || d > BAND_MAX + LIFT + 1) continue; // inside the hole, or far from the edge
+      if (d <= 0 || d > reach) continue; // inside the hole, or far from the edge
       const x = i % cw;
       const y = (i - x) / cw;
-      // width in long runs: present on some runs, missing on others, uneven within a run
-      const run = fbm(x * 0.02, y * 0.02, nseed ^ 0x3a3a, 2);
-      const gate = clamp((run - 0.32) * 3.0, 0, 1);
-      const mid = fbm(x * 0.09, y * 0.09, nseed ^ 0x4b4b, 2);
       const oi = origin[i]!;
       const ox = oi % cw;
       const oy = (oi - ox) / cw;
       const u = ox + oy; // ~arc length along the edge
-      const fine = fbm(u * 0.3, d * 0.3, nseed ^ 0x5c5c, 2); // ragged, streaky along the edge
-      const bw = BAND_MAX * gate * (0.5 + 0.5 * mid) + (fine - 0.5) * 3.5;
-      bwArr[i] = bw;
-      const fade = sideFade(x, y);
-      if (fade <= 0) continue;
-      const fib = fbm(u * 0.12, d * 0.7, nseed ^ 0x77, 2); // fibre streaks along the edge direction
-      // the band core, then wisps of varied length where the streak noise is high and fibres clump
-      const wisp = FRINGE * Math.max(0, fib - 0.45) * 3 * smoothstep((fibreCluster(x, y) - 0.35) * 3);
-      if (d > bw + 0.5 && d > bw + wisp) continue;
-      const grain = fbm(x * 0.8, y * 0.8, nseed ^ 0x88, 2); // fine paper grain
-      const dk = Math.max(0, fib - 0.5) * 2; // a few % darker streaks
-      const m = d <= bw + 0.5 ? 1 - 0.03 * dk : 1 - 0.05 * dk; // the fringe is a touch darker
+      // width: long runs of peel, missing in places, uneven at two scales
+      const run = fbm(x * 0.02, y * 0.02, nseed ^ 0x3a3a, 2);
+      const gate = clamp((run - (0.34 - 0.14 * tearRough)) * 2.6, 0, 1);
+      const mid = fbm(x * 0.09, y * 0.09, nseed ^ 0x4b4b, 2);
+      const mid2 = fbm(x * 0.05 - 11.3, y * 0.05 + 4.2, nseed ^ 0x4c4c, 2);
+      const fine = fbm(u * 0.3, d * 0.3, nseed ^ 0x5c5c, 2);
+      const bw = Math.max(bw0 * (0.3 + 0.7 * gate) * (0.4 + 0.6 * mid) * (0.65 + 0.7 * mid2) + (fine - 0.5) * 2 * (1.5 + 2 * tearRough), 0.7);
+      // where the peel split, a second, thinner layer lifted further back
+      const lay = smoothstep((fbm(x * 0.035 + 7.7, y * 0.035 - 3.1, nseed ^ 0x3b3b, 2) - 0.46) * 2.4);
+      const split = tearRough * lay * bw0 * (0.15 + 0.3 * mid);
+      // a px of fibrous raggedness on the peel's outer edge
+      const rag = clamp((fbm(u * 0.5, 3.3, nseed ^ 0x5d5d, 2) - 0.5) * 2.4, -1, 1) * (0.8 + 1.4 * tearRough);
+      const outer = Math.max(bw + split + rag, 0.7);
+      bwArr[i] = outer;
+      const cov = sideFade(x, y) * clamp(outer + 0.5 - d, 0, 1); // dithered peel edge, not a cut line
+      if (cov <= 0.02) continue;
+      // cream-to-light-grey streaks along the tear, a greyer second layer, and the
+      // fresh core brighter right at the emulsion edge (more where the curl faces the light)
+      const streak = clamp((fbm(u * 0.55, d * 0.12, nseed ^ 0x76, 2) - 0.5) * 2.6, -1, 1);
+      const zone = clamp((fbm(u * 0.03 - 5.1, 9.4, nseed ^ 0x74, 2) - 0.5) * 2.2, -1, 1);
+      const grain = clamp((fbm(x * 0.9, y * 0.9, nseed ^ 0x88, 2) - 0.5) * 2.2, -1, 1);
+      const gx = distOutside[Math.min(n - 1, i + 1)]! - distOutside[Math.max(0, i - 1)]!;
+      const gy = distOutside[Math.min(n - 1, i + cw)]! - distOutside[Math.max(0, i - cw)]!;
+      const face = clamp((gx + gy) / (Math.abs(gx) + Math.abs(gy) + 1), 0, 1);
+      let tone = 8 * streak + 4 * zone + 3 * grain;
+      if (d > bw + 0.4) tone -= 7; // the older, outer peel reads greyer
+      // the layer split: a dark broken hairline where the paper tore in two
+      const dash = smoothstep((fbm(u * 0.7, 5.1, nseed ^ 0x7f, 2) - 0.35) * 4);
+      tone -= 14 * smoothstep(1 - Math.abs(d - bw) / 1.1) * dash;
+      // the brightness is a 1–2 px lip right at the emulsion edge, so a narrow
+      // peel band is not swallowed by its own highlight
+      const ramp = Math.min(2, Math.max(1, outer * 0.3));
+      tone += smoothstep((d - (outer - ramp)) / ramp) * (5 + 7 * face);
       const p = i * 4;
       for (let chn = 0; chn < 3; chn++) {
-        const v = PAPER[chn] * m + (grain - 0.5) * 6;
-        data[p + chn] = clamp(Math.round(data[p + chn]! + fade * (v - data[p + chn]!)), 0, 255);
+        const v = clamp(Math.round(PAPER[chn] + tone), 0, 255);
+        data[p + chn] = clamp(Math.round(data[p + chn]! + cov * (v - data[p + chn]!)), 0, 255);
       }
       data[p + 3] = 255;
-      bandSet[i] = 1;
+      if (cov > 0.5) bandSet[i] = 1;
+    }
+
+    // --- emulsion edge: its dark cross-section, a broken 1 px hairline where
+    // the peel meets the photo, beside the lifted curl's highlight above ---
+    for (let i = 0; i < n; i++) {
+      const outer = bwArr[i]!;
+      if (outer <= 0) continue;
+      const d = distOutside[i]!;
+      if (d <= outer + 0.4 || d > outer + 1.6) continue;
+      const x = i % cw;
+      const y = (i - x) / cw;
+      const fade = sideFade(x, y);
+      if (fade <= 0) continue;
+      const oi = origin[i]!;
+      const u = (oi % cw) + ((oi - (oi % cw)) / cw);
+      const brk = fbm(u * 0.45, 2.2, nseed ^ 0xdead, 2);
+      if (brk < 0.45) continue; // broken: the fibres hold the two layers together in places
+      const k = 1 - 0.34 * fade * smoothstep((brk - 0.45) * 6);
+      const p = i * 4;
+      data[p] = clamp(Math.round(data[p]! * k), 0, 255);
+      data[p + 1] = clamp(Math.round(data[p + 1]! * k), 0, 255);
+      data[p + 2] = clamp(Math.round(data[p + 2]! * k), 0, 255);
+    }
+
+    // --- long paper fibres sticking out into the hole, each throwing a hairline
+    // of shadow onto the surface. A clean rip keeps its edge; a violent one
+    // peels long strands, so they start at tearRough 0.5 and grow with it ---
+    const fibreMix = clamp((tearRough - 0.3) / 0.7, 0, 1);
+    if (fibreMix > 0) {
+      const inner: number[] = [];
+      for (let i = 0; i < n; i++) if (torn[i] !== 0 && distInside[i] === 1) inner.push(i);
+      const nFib = Math.round((inner.length / 55) * 2.6 * fibreMix);
+      const blend = (xf: number, yf: number, cov: number): void => {
+        const xi = Math.floor(xf);
+        const yi = Math.floor(yf);
+        const fx = xf - xi;
+        const fy = yf - yi;
+        for (let ty = 0; ty <= 1; ty++) {
+          for (let tx = 0; tx <= 1; tx++) {
+            const w = (tx === 0 ? 1 - fx : fx) * (ty === 0 ? 1 - fy : fy) * cov;
+            if (w <= 0.04) continue;
+            const px = xi + tx;
+            const py = yi + ty;
+            if (px < 0 || py < 0 || px >= cw || py >= ch) continue;
+            const ii = py * cw + px;
+            if (torn[ii] === 0 || hideMask[ii] !== 0) continue;
+            const p = ii * 4;
+            for (let chn = 0; chn < 3; chn++) data[p + chn] = clamp(Math.round(data[p + chn]! + (PAPER[chn] - data[p + chn]!) * w), 0, 255);
+            data[p + 3] = 255;
+          }
+        }
+      };
+      const castThread = (xf: number, yf: number): void => {
+        if (transparent) return;
+        const xi = Math.round(xf);
+        const yi = Math.round(yf);
+        if (xi < 0 || yi < 0 || xi >= cw || yi >= ch) return;
+        const ii = yi * cw + xi;
+        if (torn[ii] === 0 || hideMask[ii] !== 0 || paperSet[ii] !== 0) return;
+        const p = ii * 4;
+        for (let chn = 0; chn < 3; chn++) data[p + chn] = clamp(Math.round(data[p + chn]! * 0.7), 0, 255);
+      };
+      for (let f = 0; f < nFib; f++) {
+        const si = inner[prng.randrange(inner.length)]!;
+        const sx = si % cw;
+        const sy = (si - sx) / cw;
+        // into the hole: the direction the edge distance grows
+        const gx = distInside[Math.min(n - 1, si + 1)]! - distInside[Math.max(0, si - 1)]!;
+        const gy = distInside[Math.min(n - 1, si + cw)]! - distInside[Math.max(0, si - cw)]!;
+        const gl = Math.hypot(gx, gy) || 1;
+        let ang = Math.atan2(gy / gl, gx / gl) + (prng.random() - 0.5) * 0.9;
+        const len = 8 + prng.random() * 17 * (0.55 + 0.45 * fibreMix);
+        const curl = (prng.random() * 2 - 1) * 0.035; // slightly curved, never a straight pin
+        let x = sx + 0.5;
+        let y = sy + 0.5;
+        for (let t = 0; t < len; t += 0.5) {
+          ang += curl + (prng.random() - 0.5) * 0.07;
+          x += Math.cos(ang) * 0.5;
+          y += Math.sin(ang) * 0.5;
+          if (x < 0 || y < 0 || x >= cw || y >= ch) break;
+          const ii = Math.floor(y) * cw + Math.floor(x);
+          if (torn[ii] === 0) break; // reached the paper edge
+          castThread(x + 1.1, y + 1.8);
+          blend(x, y, 0.92);
+        }
+      }
     }
 
     // --- height: torn-paper lip ridge + lifted emulsion edge past the band ---
@@ -543,7 +706,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     const edge1: number[] = [];
     for (let i = 0; i < n; i++) if (distOutside[i] === 1) edge1.push(i);
     if (edge1.length > 0) {
-      const perEdge = 1.5 + 2.5 * tearRough; // a few per 100 px of edge, denser at rough 1
+      const perEdge = 0.5 + 1.9 * tearRough; // a few per 100 px of edge, many at rough 1
       const nCracks = Math.max(1, Math.round((edge1.length / 100) * perEdge));
       const crackSet = new Uint8Array(n);
       const paintHair = (xf: number, yf: number, m: number): void => {
@@ -556,8 +719,8 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
         if (fade <= 0) return;
         const p = ii * 4;
         for (let chn = 0; chn < 3; chn++) {
-          // mostly exposed paper, a trace of the photo showing through the hairline
-          const v = PAPER[chn] * m * 0.85 + data[p + chn]! * 0.15;
+          // exposed paper in the crack, but the walls shade it: never a white line
+          const v = PAPER[chn] * m * 0.5 + data[p + chn]! * 0.5;
           data[p + chn] = clamp(Math.round(data[p + chn]! + fade * (v - data[p + chn]!)), 0, 255);
         }
         data[p + 3] = 255;
@@ -588,7 +751,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
         const oi = origin[si]!;
         const oox = oi % cw;
         const ooy = (oi - oox) / cw;
-        queue.push({ x: sx + 0.5, y: sy + 0.5, ang: Math.atan2(sy - ooy, sx - oox), left: 5 + prng.random() * 35, wide: prng.random() < 0.3, gen: 0 });
+        queue.push({ x: sx + 0.5, y: sy + 0.5, ang: Math.atan2(sy - ooy, sx - oox), left: 3 + prng.random() * (9 + 15 * tearRough), wide: prng.random() < 0.3, gen: 0 });
       }
       while (queue.length > 0) {
         const cr = queue.shift()!;
@@ -610,7 +773,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
           paintHair(cr.x, cr.y, m);
           const px = -Math.sin(cr.ang);
           const py = Math.cos(cr.ang);
-          if (cr.wide) paintHair(cr.x + px * 0.75, cr.y + py * 0.75, m * 0.97);
+          if (cr.wide) paintHair(cr.x + px * 0.75, cr.y + py * 0.75, m * 0.9);
           let dpx = px;
           let dpy = py;
           if (dpx + dpy < 0) {
@@ -618,9 +781,9 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
             dpy = -dpy;
           }
           darkBeside(cr.x + dpx * 1.7, cr.y + dpy * 1.7);
-          if (cr.gen === 0 && st >= 2 && prng.random() < 0.12) {
-            // occasional fork splaying off
-            queue.push({ x: cr.x, y: cr.y, ang: cr.ang + (prng.random() < 0.5 ? 1 : -1) * (0.5 + prng.random() * 0.5), left: cr.left * (0.3 + 0.3 * prng.random()), wide: false, gen: 1 });
+          if (cr.gen < 2 && st >= 2 && prng.random() < (0.08 + 0.3 * tearRough) * (cr.gen === 0 ? 1 : 0.5)) {
+            // forking splay, and at high roughness a fork can fork again
+            queue.push({ x: cr.x, y: cr.y, ang: cr.ang + (prng.random() < 0.5 ? 1 : -1) * (0.5 + prng.random() * 0.5), left: cr.left * (0.3 + 0.3 * prng.random()), wide: false, gen: cr.gen + 1 });
           }
         }
       }
