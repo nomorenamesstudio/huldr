@@ -196,6 +196,47 @@ describe('canvas-edge rule (lead)', () => {
   }
 });
 
+describe('the white band exists', () => {
+  // flat mid-grey on the Dark backdrop: the hole shows dark, so the only
+  // paper-coloured pixels outside the hide area are the torn paper itself
+  // (peel band, lip, fibres), not the backdrop showing through
+  const flat: Img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+  for (let i = 0; i < W * H; i++) {
+    flat.data[i * 4] = 128;
+    flat.data[i * 4 + 1] = 128;
+    flat.data[i * 4 + 2] = 128;
+    flat.data[i * 4 + 3] = 255;
+  }
+
+  for (const seed of [1, 2, 3]) {
+    for (const tearRough of [0, 1] as const) {
+      it(`paper pixels outside the hide area (seed ${seed}, tearRough ${tearRough})`, () => {
+        const { image, dirty } = renderTear(flat, RECT, seed, { backdrop: 'dark', tearRough });
+        expect(dirty.length).toBe(1);
+        const r0 = dirty[0]!;
+        const hide = hidePixels(RECT, W, H);
+        let paper = 0;
+        let total = 0;
+        for (let y = r0.y0; y < r0.y1; y++) {
+          for (let x = r0.x0; x < r0.x1; x++) {
+            if (hide[y * W + x] !== 0) continue;
+            total++;
+            const p = (y * W + x) * 4;
+            if (
+              image.data[p + 3] === 255 &&
+              Math.abs(image.data[p]! - 242) <= 12 &&
+              Math.abs(image.data[p + 1]! - 238) <= 12 &&
+              Math.abs(image.data[p + 2]! - 228) <= 12
+            ) paper++;
+          }
+        }
+        expect(total).toBeGreaterThan(0);
+        expect(paper / total, `paper share ${(100 * paper) / total}%`).toBeGreaterThanOrEqual(0.03);
+      });
+    }
+  }
+});
+
 describe('Review Focus 3 — transparent backdrop', () => {
   it('every alpha-0 pixel has RGB (242,238,228)', () => {
     const src = noisyImg(W, H, 99);
