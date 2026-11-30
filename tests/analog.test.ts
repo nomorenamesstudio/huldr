@@ -186,7 +186,7 @@ describe('analog fuzz', () => {
       const out = renderAll(perturbed, [region], s).image.data;
       expect(out.every((v, i) => v === ref.data[i]), `${desc}: whole output differs`).toBe(true);
     }
-  });
+  }, 60000); // 200 full analog renders
 });
 
 describe('analog edges (Review Focus 2)', () => {
