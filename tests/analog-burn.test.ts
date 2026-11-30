@@ -101,7 +101,7 @@ describe('burn', () => {
       ...DEFAULTS,
       technique: 'analog',
       seed: 5,
-      analog: { ...ANALOG_DEFAULTS, burnSize: 1, burnRim: 1 },
+      analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize: 1, burnRim: 1 },
     };
     const src = noisyImg(W, H, 77);
     const out = renderAll(src, [FAR], s).image;
@@ -132,7 +132,7 @@ describe('burn', () => {
         ...DEFAULTS,
         technique: 'analog',
         seed,
-        analog: { ...ANALOG_DEFAULTS, burnSize: 0.5, burnRim: 0.5 },
+        analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize: 0.5, burnRim: 0.5 },
       };
       const out = renderAll(noisyImg(W, H, seed), [CENTRED], s).image;
       const hole = (x: number, y: number): boolean => {
@@ -168,7 +168,7 @@ describe('burn', () => {
           ...DEFAULTS,
           technique: 'analog',
           seed,
-          analog: { ...ANALOG_DEFAULTS, burnSize: 0.5, burnRim },
+          analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize: 0.5, burnRim },
         };
         const out = renderAll(noisyImg(W, H, seed), [BOX], s).image;
         const hole = new Uint8Array(W * H);
@@ -242,7 +242,7 @@ describe('burn', () => {
           ...DEFAULTS,
           technique: 'analog',
           seed,
-          analog: { ...ANALOG_DEFAULTS, burnSize, burnRim: 0.5 },
+          analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize, burnRim: 0.5 },
         };
         const out = renderAll(noisyImg(W, H, 31), [BOX], s).image;
         const hole = new Uint8Array(W * H);
@@ -438,7 +438,7 @@ describe('burn', () => {
               ...DEFAULTS,
               technique: 'analog',
               seed,
-              analog: { ...ANALOG_DEFAULTS, burnRim: 0.5, burnSize },
+              analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnRim: 0.5, burnSize },
             };
             const out = renderAll(noisyImg(W, H, 31), [brushOf(blocks)], s).image;
             const hole = new Uint8Array(W * H);
