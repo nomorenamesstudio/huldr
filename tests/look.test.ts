@@ -63,7 +63,7 @@ describe('clampSetting', () => {
 describe('ANALOG_SLIDERS', () => {
   it('has the five sliders with plain labels and 0..1 ranges', () => {
     expect(ANALOG_SLIDERS.map((s) => [s.key, s.label, s.group])).toEqual([
-      ['burnSize', 'Size', 'burn'],
+      ['burnSize', 'Spread', 'burn'],
       ['burnRim', 'Rim', 'burn'],
       ['tearRough', 'Roughness', 'tear'],
       ['scratchViolence', 'Violence', 'scratch'],

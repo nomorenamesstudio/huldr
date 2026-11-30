@@ -19,7 +19,7 @@ export type AnalogSliderSpec = { key: keyof Omit<AnalogSettings, 'backdrop'>; la
 
 /** Analog sliders: one value per effect shared by all boxes, 0..1 step 0.05, default 0.5. */
 export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
-  { key: 'burnSize', label: 'Size', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'burnSize', label: 'Spread', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'burnRim', label: 'Rim', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'tearRough', label: 'Roughness', group: 'tear', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'scratchViolence', label: 'Violence', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },
