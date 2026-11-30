@@ -375,3 +375,83 @@ describe('roughness changes the rip itself, not just its tone', () => {
     });
   }
 });
+
+describe('the peel band is uneven, not an outline drawn round the hole', () => {
+  // Same flat grey photo and dark backdrop as the white-band test: paper is the
+  // only thing brighter than 150, so the exposed core can be measured per ray.
+  const lumaOf = (img: Img, x: number, y: number): number => {
+    const p = (y * img.width + x) * 4;
+    return 0.299 * img.data[p]! + 0.587 * img.data[p + 1]! + 0.114 * img.data[p + 2]!;
+  };
+
+  function bandWidths(seed: number): number[] {
+    const flat: Img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+    for (let i = 0; i < W * H; i++) {
+      flat.data[i * 4] = 128;
+      flat.data[i * 4 + 1] = 128;
+      flat.data[i * 4 + 2] = 128;
+      flat.data[i * 4 + 3] = 255;
+    }
+    const { image, dirty } = renderTear(flat, RECT, seed, { backdrop: 'dark', tearRough: 1 });
+    const r = dirty[0]!;
+    const cw = r.x1 - r.x0;
+    const chh = r.y1 - r.y0;
+    const dark = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < cw && y < chh && lumaOf(image, r.x0 + x, r.y0 + y) < 100;
+    // centre of the hole, by the backdrop pixels it is filled with
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++)
+        if (dark(x, y)) {
+          sx += x;
+          sy += y;
+          n++;
+        }
+    expect(n).toBeGreaterThan(0);
+    const cx = sx / n;
+    const cy = sy / n;
+    const out: number[] = [];
+    for (let k = 0; k < 64; k++) {
+      const a = (k / 64) * 2 * Math.PI;
+      const dx = Math.cos(a);
+      const dy = Math.sin(a);
+      // the hole's outer edge along this ray; the paper lip lives inside it
+      let lastHole = -1;
+      for (let t = 2; t < 300; t++) {
+        const x = Math.round(cx + dx * t);
+        const y = Math.round(cy + dy * t);
+        if (x < 0 || y < 0 || x >= cw || y >= chh) break;
+        if (dark(x, y)) lastHole = t;
+      }
+      expect(lastHole, `ray ${k} crosses the hole`).toBeGreaterThan(0);
+      // how far the paper (core, then the greyer layer) runs past that edge
+      let width = 0;
+      for (let t = lastHole + 1; t <= lastHole + 70; t++) {
+        const x = Math.round(cx + dx * t);
+        const y = Math.round(cy + dy * t);
+        if (x < 0 || y < 0 || x >= cw || y >= chh) break;
+        const p = (r.y0 + y) * W + (r.x0 + x);
+        if (image.data[p * 4 + 3] !== 255 || lumaOf(image, r.x0 + x, r.y0 + y) <= 150) break;
+        width++;
+      }
+      out.push(width);
+    }
+    return out;
+  }
+
+  for (const seed of [1, 2, 3]) {
+    it(`seed ${seed}: the band swings from wide flaps to nothing, not a smooth ring`, () => {
+      const widths = bandWidths(seed);
+      expect(widths.length).toBe(64);
+      const mean = widths.reduce((t, w) => t + w, 0) / widths.length;
+      const sd = Math.sqrt(widths.reduce((t, w) => t + (w - mean) ** 2, 0) / widths.length);
+      const bare = widths.filter((w) => w <= 1).length / widths.length;
+      expect(mean).toBeGreaterThan(0);
+      expect(sd / mean, `width mean ${mean.toFixed(1)} sd ${sd.toFixed(1)}`).toBeGreaterThanOrEqual(0.6);
+      expect(bare, `bare share ${(100 * bare).toFixed(0)}%`).toBeGreaterThanOrEqual(0.15);
+      // and the wide side is really wide, not a hairline everywhere
+      expect(Math.max(...widths)).toBeGreaterThanOrEqual(15);
+    });
+  }
+});
