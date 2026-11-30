@@ -17,32 +17,23 @@ export type BoxBarMode = 'glitch' | 'analog';
 
 export type BoxBar = {
   show(box: RectLike | null): void;
-  /** Glitch keeps today's bar; Analog adds Burn / Tear / Scratch and names re-roll after the effect. */
+  /** Re-roll is named after the technique's look: New glitch, or New burn / tear / scratch. */
   setMode(mode: BoxBarMode, effect?: AnalogEffect): void;
 };
 
-const EFFECTS: readonly [AnalogEffect, string, string][] = [
-  ['burn', 'Burn', ICON.flame],
-  ['tear', 'Tear', ICON.tear],
-  ['scratch', 'Scratch', ICON.scratch],
-];
-
 /** Floating bar on the selected box. Coordinates are host-local px. */
-export function mountBoxBar(host: HTMLElement, opts: { onReroll(): void; onDelete(): void; onEffect(e: AnalogEffect): void }): BoxBar {
+export function mountBoxBar(host: HTMLElement, opts: { onReroll(): void; onDelete(): void }): BoxBar {
   const el = document.createElement('div');
   el.className = 'boxbar';
   el.setAttribute('role', 'toolbar');
   el.setAttribute('aria-label', 'Selected box');
   el.hidden = true;
   el.dataset.mode = 'glitch';
-  el.innerHTML = `${EFFECTS.map(
-    ([e, label, icon]) => `<button type="button" data-fx="${e}" aria-pressed="false" aria-label="${label}">${icon}<span>${label}</span></button>`,
-  ).join('')}<button type="button" data-a="reroll">${ICON.dice}<span>New glitch</span></button><button type="button" data-a="delete">${ICON.trash}<span>Delete</span></button>`;
+  el.innerHTML = `<button type="button" data-a="reroll">${ICON.dice}<span>New glitch</span></button><button type="button" data-a="delete">${ICON.trash}<span>Delete</span></button>`;
   const reroll = el.querySelector<HTMLElement>('[data-a=reroll]')!;
   const rerollLabel = reroll.querySelector('span')!;
   let mode: BoxBarMode = 'glitch';
   let effect: AnalogEffect = 'burn';
-  for (const [e] of EFFECTS) el.querySelector(`[data-fx=${e}]`)!.addEventListener('click', () => opts.onEffect(e));
   reroll.addEventListener('click', opts.onReroll);
   el.querySelector('[data-a=delete]')!.addEventListener('click', opts.onDelete);
   // taps on the bar must not reach the photo's tool handlers
@@ -70,11 +61,6 @@ export function mountBoxBar(host: HTMLElement, opts: { onReroll(): void; onDelet
       effect = e ?? 'burn';
       el.dataset.mode = mode;
       el.classList.toggle('analog', mode === 'analog');
-      for (const [name] of EFFECTS) {
-        const b = el.querySelector(`[data-fx=${name}]`)!;
-        b.toggleAttribute('hidden', mode !== 'analog');
-        b.setAttribute('aria-pressed', String(mode === 'analog' && name === effect));
-      }
       rerollLabel.textContent = mode === 'analog' ? `New ${effect}` : 'New glitch';
       reroll.setAttribute('aria-label', rerollLabel.textContent);
       // widths changed; re-place on the selected box

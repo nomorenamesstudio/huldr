@@ -107,18 +107,10 @@ EXAMPLES.slice(0, 3).forEach((ex, i, all) => {
 /* ---------- view, tools, chrome ---------- */
 
 const view = new View(stage);
-let defaultEffect: AnalogEffect = 'burn'; // UI only, never sent to the worker; the last effect picked
+let defaultEffect: AnalogEffect = 'burn'; // UI only: the one Look effect, stamped on every box (engine still supports one per box)
 const boxbar = mountBoxBar(stage, {
   onReroll: () => tools.rerollSelected(),
   onDelete: () => tools.deleteSelected(),
-  onEffect: (e) => {
-    const sel = state.regions.find((r) => r.id === state.selected);
-    if (!sel) return;
-    sel.analog = e;
-    defaultEffect = e;
-    requestRender(true);
-    syncBoxBar();
-  },
 });
 const zoom = mountZoom(stage, view);
 
@@ -168,6 +160,12 @@ const look = mountLook(editor, state.settings, {
   onChange: (final) => requestRender(final),
   onTechnique: (t) => {
     if (t === 'analog') assignEffects(state.regions, defaultEffect); // every box keeps/gets an effect before Analog draws
+    syncBoxBar();
+  },
+  onEffect: (e) => {
+    defaultEffect = e;
+    for (const r of state.regions) r.analog = e; // one effect for the whole photo
+    requestRender(true);
     syncBoxBar();
   },
   onShuffleAll: () => {
@@ -345,6 +343,7 @@ async function openFile(file: File, seq: number): Promise<void> {
   view.fit();
   look.setImage(W, H);
   look.reset(); // a new photo starts from the default look
+  defaultEffect = 'burn';
   if (desktop.matches && !look.isOpen()) look.open();
   setTool('box');
   requestRender(true);

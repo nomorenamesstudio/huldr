@@ -7,7 +7,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - Fix (2026-11-30): on iPhone, huldr added to the home screen fills the whole screen; the tool dock no longer floats above a blank band at the bottom.
 - 2026-11-30 Feature: PNG export for see-through results (pixels only, no metadata); shared shading and stroke helpers for the analog styles.
 - 2026-11-30 Feature: analog foundation: Glitch/Analog technique in the engine, softened erase under analog boxes, analog privacy tests.
-- 2026-11-30 Feature: Look has a Glitch / Analog switch; under Analog each box picks Burn, Tear or Scratch from its bar.
+- 2026-11-30 Feature: Look has a Glitch / Analog switch; under Analog, Look picks one effect for the whole photo (Burn, Tear or Scratch) and shows only its settings.
 - 2026-11-30 Feature: Burn: analog boxes can burn through, with a charred, bubbled rim and a scorched halo.
 - 2026-11-30 Feature: Tear: analog boxes can be torn out of the print, with a fibrous paper edge, or cut off at the photo's edge.
 - 2026-11-30 Feature: Scratch-out: analog boxes can be scratched out with frantic key-scratch hatching down to the paper.

@@ -246,17 +246,6 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .boxbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
 .boxbar button { height: 36px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; white-space: nowrap; }
 .boxbar button:hover { background: var(--rule); }
-/* Analog effect picker */
-.boxbar [data-fx] { padding: 0 10px; color: var(--ash); }
-.boxbar [data-fx][aria-pressed='true'] { background: var(--bone); color: var(--ink); font-weight: 600; }
-/* narrow screens (375 px phones): effect buttons go icon-only, labels stay for screen readers */
-@media (max-width: 399.5px) {
-  .boxbar[data-mode='analog'] [data-fx] span { display: none; }
-  .boxbar[data-mode='analog'] [data-fx] { padding: 0 8px; }
-}
-
-/* Look: analog slider group headings */
-.group-head { font-size: 13px; font-weight: 600; color: var(--bone); padding: 14px 0 2px; border-top: 1px solid var(--rule); margin-top: 4px; }
 
 /* zoom */
 .zoom {

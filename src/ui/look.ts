@@ -64,7 +64,7 @@ export type Look = { setImage(W: number, H: number): void; reset(): void; open()
 export function mountLook(
   host: HTMLElement,
   s: Settings,
-  opts: { onChange(final: boolean): void; onShuffleAll(): void; onOpenChange(open: boolean): void; onTechnique?(t: 'glitch' | 'analog'): void },
+  opts: { onChange(final: boolean): void; onShuffleAll(): void; onOpenChange(open: boolean): void; onTechnique?(t: 'glitch' | 'analog'): void; onEffect?(e: AnalogEffect): void },
 ): Look {
   const scrim = document.createElement('div');
   scrim.className = 'scrim look-scrim';
@@ -96,7 +96,9 @@ export function mountLook(
 
   const syncers: (() => void)[] = []; // re-read every control from `s` after a reset
   const glitchRows: HTMLElement[] = []; // hidden under Analog
-  const analogRows: HTMLElement[] = []; // hidden under Glitch
+  // shown under Analog; fx = the effects a row belongs to (null: every effect)
+  const analogRows: { el: HTMLElement; fx: AnalogEffect[] | null }[] = [];
+  let effect: AnalogEffect = 'burn'; // one effect for the whole photo (owner, 2026-11-30)
 
   function seg<T extends string>(label: string, items: readonly [T, string][], pick: (v: T) => void): { r: HTMLDivElement; set(v: T): void } {
     const r = row(`<div class="lab"><span>${label}</span><span class="val"></span></div><div class="seg" role="group" aria-label="${label}"></div>`);
@@ -116,7 +118,7 @@ export function mountLook(
   // Technique comes first: Glitch is exactly today's panel, Analog swaps the rows
   function setAnalogMode(on: boolean): void {
     for (const r of glitchRows) r.hidden = on;
-    for (const r of analogRows) r.hidden = !on;
+    for (const r of analogRows) r.el.hidden = !on || (r.fx !== null && !r.fx.includes(effect));
   }
   const technique = seg('Technique', [['glitch', 'Glitch'], ['analog', 'Analog']] as const, (v) => {
     s.technique = v;
@@ -130,6 +132,17 @@ export function mountLook(
     technique.set(s.technique ?? 'glitch');
     setAnalogMode(s.technique === 'analog');
   });
+
+  // Analog: the effect for every box, then only that effect's settings
+  const fxSeg = seg('Effect', [['burn', 'Burn'], ['tear', 'Tear'], ['scratch', 'Scratch']] as const, (v) => {
+    effect = v;
+    fxSeg.set(v);
+    setAnalogMode(true);
+    opts.onEffect?.(v);
+  });
+  fxSeg.set(effect);
+  syncers.push(() => fxSeg.set(effect));
+  analogRows.push({ el: fxSeg.r, fx: null });
 
   for (const spec of SLIDERS) {
     const id = `look-${spec.key}`;
@@ -200,18 +213,9 @@ export function mountLook(
   });
   backdrop.set(s.analog.backdrop);
   syncers.push(() => backdrop.set(s.analog?.backdrop ?? 'white'));
-  analogRows.push(backdrop.r);
+  analogRows.push({ el: backdrop.r, fx: ['burn', 'tear'] }); // scratch always shows paper
 
-  let lastGroup: AnalogEffect | null = null;
   for (const spec of ANALOG_SLIDERS) {
-    if (spec.group !== lastGroup) {
-      lastGroup = spec.group;
-      const head = document.createElement('p');
-      head.className = 'group-head';
-      head.textContent = spec.group === 'burn' ? 'Burn' : spec.group === 'tear' ? 'Tear' : 'Scratch';
-      rows.append(head);
-      analogRows.push(head);
-    }
     const id = `look-analog-${spec.key}`;
     const r = row(`<div class="lab"><label for="${id}">${spec.label}</label><span class="val"></span></div>
       <input type="range" id="${id}" min="${spec.min}" max="${spec.max}" step="${spec.step}">`);
@@ -231,7 +235,7 @@ export function mountLook(
     };
     input.addEventListener('input', () => write(false));
     input.addEventListener('change', () => write(true));
-    analogRows.push(r);
+    analogRows.push({ el: r, fx: [spec.group] });
   }
 
   setAnalogMode(s.technique === 'analog');
@@ -273,6 +277,7 @@ export function mountLook(
       // each photo starts from the defaults (the owner found carried-over settings confusing)
       resetLook(s); // fresh ANALOG_DEFAULTS copy, technique 'glitch', never a shared object
       blockSize = 'm';
+      effect = 'burn';
       syncBlock();
       for (const f of syncers) f();
     },
