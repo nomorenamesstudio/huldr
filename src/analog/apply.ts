@@ -4,7 +4,7 @@ import { cellSize, erase } from '../glitch/erase.ts';
 import { coreOf } from '../glitch/geometry.ts';
 import { shapeMask, shapeOf } from '../glitch/shape.ts';
 import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type Core, type Region, type Settings } from '../types.ts';
-import { soften } from './blur.ts';
+import { feather, soften } from './blur.ts';
 import { burn } from './burn.ts';
 import { effectOf } from './sanitize.ts';
 import { scratch } from './scratch.ts';
@@ -54,7 +54,21 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
 
   const o = cropImg(out, canvas);
   // soften: σ around half the erase cell size, the same cell size the erase used
-  soften(o, shapeMask(shape, MCU, cw, ch), cellSize(c.hide === null ? c.core : { x0: 0, y0: 0, x1: c.w, y1: c.h }, MCU) / 2);
+  const mask = shapeMask(shape, MCU, cw, ch);
+  const cell = cellSize(c.hide === null ? c.core : { x0: 0, y0: 0, x1: c.w, y1: c.h }, MCU);
+  soften(o, mask, cell / 2);
+  if (effect === 'scratch') {
+    // thin scratches show the erased box between them: feather its edge into the
+    // photo (owner request), ending well before any canvas side inside the photo
+    const room = Math.min(
+      canvas.x0 === 0 ? Infinity : c.core.x0 - canvas.x0,
+      canvas.y0 === 0 ? Infinity : c.core.y0 - canvas.y0,
+      canvas.x1 === out.width ? Infinity : canvas.x1 - c.core.x1,
+      canvas.y1 === out.height ? Infinity : canvas.y1 - c.core.y1,
+    );
+    const reach = Math.min(cell / 2, (room - 12) / 1.2);
+    if (reach >= 3) feather(o, mask, reach);
+  }
 
   switch (effect) {
     case 'burn':

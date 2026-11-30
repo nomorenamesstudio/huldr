@@ -147,3 +147,25 @@ export function soften(img: Img, mask: Uint8Array, sigma: number): void {
     img.data[p + 2] = blurred.data[p + 2]; // alpha: effects own it later (Task 5)
   }
 }
+
+/**
+ * Feather the edge of `mask` into its surroundings: pixels outside the mask
+ * blend towards a blur of `img`, fully at the mask edge, fading to exactly
+ * zero at about `reach` px. Inside the mask nothing changes. Reads only `img`
+ * (erased inside, visible outside), so it never brings back hidden detail.
+ */
+export function feather(img: Img, mask: Uint8Array, reach: number): void {
+  const { width: w, height: h, data } = img;
+  const sigma = reach / 2;
+  const soft = gaussianBlur(img, sigma);
+  const m = createImg(w, h);
+  for (let i = 0; i < w * h; i++) m.data[i * 4] = mask[i] ? 255 : 0;
+  const mb = gaussianBlur(m, sigma).data;
+  for (let i = 0; i < w * h; i++) {
+    if (mask[i]) continue;
+    // 2·coverage is ~1 at the edge; the 0.05 floor makes the far tail exactly 0
+    const t = Math.min(1, Math.max(0, ((2 * mb[i * 4]!) / 255 - 0.05) / 0.95));
+    if (t === 0) continue;
+    for (let c = 0; c < 3; c++) data[i * 4 + c] = data[i * 4 + c]! + (soft.data[i * 4 + c]! - data[i * 4 + c]!) * t;
+  }
+}

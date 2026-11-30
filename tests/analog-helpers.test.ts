@@ -3,7 +3,7 @@ import { createImg } from '../src/img.ts';
 import { Rng } from '../src/rng.ts';
 import { coreOf } from '../src/glitch/geometry.ts';
 import { fbm } from '../src/analog/noise.ts';
-import { gaussianBlur, soften } from '../src/analog/blur.ts';
+import { feather, gaussianBlur, soften } from '../src/analog/blur.ts';
 import { hidePixels, patchesOf } from '../src/analog/patches.ts';
 import { effectOf, sanitizeAnalog } from '../src/analog/sanitize.ts';
 import { ANALOG_DEFAULTS, MCU, type BrushRegion } from '../src/types.ts';
@@ -112,5 +112,25 @@ describe('sanitize (trust boundary)', () => {
     expect(effectOf(base)).toBe('burn');
     expect(effectOf({ ...base, analog: 'tear' })).toBe('tear');
     expect(effectOf({ ...base, analog: 'scribble' as 'burn' })).toBe('burn');
+  });
+});
+
+describe('feather', () => {
+  it('blends just outside the mask, leaves the mask and everything past 1.2× reach untouched', () => {
+    const w = 120, h = 40, reach = 16;
+    const img = createImg(w, h);
+    const mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const inside = x < 40;
+        mask[y * w + x] = inside ? 1 : 0;
+        img.data[(y * w + x) * 4] = inside ? 200 : 50;
+      }
+    const before = new Uint8ClampedArray(img.data);
+    feather(img, mask, reach);
+    const at = (x: number) => (20 * w + x) * 4;
+    for (let x = 0; x < 40; x++) expect(img.data[at(x)]).toBe(before[at(x)]);
+    expect(img.data[at(40)]).toBeGreaterThan(100); // edge blends towards the inside
+    for (let x = 40 + Math.ceil(1.2 * reach); x < w; x++) expect(img.data[at(x)]).toBe(50);
   });
 });
