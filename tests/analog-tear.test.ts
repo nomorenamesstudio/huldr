@@ -432,7 +432,8 @@ describe('the peel band is uneven, not an outline drawn round the hole', () => {
         const y = Math.round(cy + dy * t);
         if (x < 0 || y < 0 || x >= cw || y >= chh) break;
         const p = (r.y0 + y) * W + (r.x0 + x);
-        if (image.data[p * 4 + 3] !== 255 || lumaOf(image, r.x0 + x, r.y0 + y) <= 150) break;
+        // a crack hairline is light too, so only clear paper counts as band
+        if (image.data[p * 4 + 3] !== 255 || lumaOf(image, r.x0 + x, r.y0 + y) <= 210) break;
         width++;
       }
       out.push(width);
@@ -452,6 +453,62 @@ describe('the peel band is uneven, not an outline drawn round the hole', () => {
       expect(bare, `bare share ${(100 * bare).toFixed(0)}%`).toBeGreaterThanOrEqual(0.15);
       // and the wide side is really wide, not a hairline everywhere
       expect(Math.max(...widths)).toBeGreaterThanOrEqual(15);
+    });
+  }
+});
+
+describe('the small details stay: cracks in the print, hairs in the hole', () => {
+  // Flat mid-grey photo, Dark backdrop: the print is 128, paper is near 242, the
+  // surface under the hole is near 30, so a single luminance threshold per pixel
+  // separates a crack hairline (~180) from paper and from the photo.
+  const details = (seed: number): { cracks: number; fibres: number } => {
+    const flat: Img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+    for (let i = 0; i < W * H; i++) {
+      flat.data[i * 4] = 128;
+      flat.data[i * 4 + 1] = 128;
+      flat.data[i * 4 + 2] = 128;
+      flat.data[i * 4 + 3] = 255;
+    }
+    const { image, dirty } = renderTear(flat, RECT, seed, { backdrop: 'dark', tearRough: 1 });
+    const r = dirty[0]!;
+    const luma = (x: number, y: number): number => {
+      const p = (y * W + x) * 4;
+      return 0.299 * image.data[p]! + 0.587 * image.data[p + 1]! + 0.114 * image.data[p + 2]!;
+    };
+    let cracks = 0;
+    let fibres = 0;
+    for (let y = r.y0; y < r.y1; y++)
+      for (let x = r.x0; x < r.x1; x++) {
+        const p = (y * W + x) * 4;
+        if (image.data[p + 3] !== 255) continue;
+        const l = luma(x, y);
+        let photoNeighbours = 0;
+        let darkNeighbours = 0;
+        let paperNeighbours = 0;
+        for (let j = -1; j <= 1; j++)
+          for (let k = -1; k <= 1; k++) {
+            if (j === 0 && k === 0) continue;
+            const xx = x + k;
+            const yy = y + j;
+            if (xx < r.x0 || yy < r.y0 || xx >= r.x1 || yy >= r.y1) continue;
+            const nl = luma(xx, yy);
+            if (nl > 95 && nl < 145) photoNeighbours++; // photo grey
+            if (nl < 90) darkNeighbours++; // the surface under the hole
+            if (nl > 210) paperNeighbours++; // the white peel band / lip
+          }
+        // a crack: a light hairline in the photo, never touching the peel band
+        if (l > 145 && l < 205 && photoNeighbours >= 4 && paperNeighbours === 0) cracks++;
+        // a fibre: a light thread in the hole, surrounded by the dark surface
+        if (l > 165 && darkNeighbours >= 5) fibres++;
+      }
+    return { cracks, fibres };
+  };
+
+  for (const seed of [1, 2, 3]) {
+    it(`seed ${seed}: hairline cracks and paper fibres are there at tearRough 1`, () => {
+      const { cracks, fibres } = details(seed);
+      expect(cracks, `crack pixels ${cracks}`).toBeGreaterThanOrEqual(40);
+      expect(fibres, `fibre pixels ${fibres}`).toBeGreaterThanOrEqual(30);
     });
   }
 });

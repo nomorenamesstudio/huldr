@@ -452,8 +452,24 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     const pullA = prng.random() * 2 * Math.PI;
     const pullX = Math.cos(pullA);
     const pullY = Math.sin(pullA);
-    /** 0 where the print tore cleanly, up to 1 where a flap of paper lifted. */
-    const peelAt = (th: number): number => {
+    // Everything the peel does depends only on the angle round the hole, so it
+    // is tabulated once per patch: tens of thousands of noise lookups per band
+    // otherwise. ABINS keeps a bin under 1 px even on a 24 MP tear.
+    const ABINS = 2048;
+    const abins = (th: number): number => {
+      const f = (th / (2 * Math.PI) + 0.5) * ABINS;
+      return ((f | 0) % ABINS + ABINS) % ABINS;
+    };
+    const tabPeel = new Float32Array(ABINS);
+    const tabWander = new Float32Array(ABINS);
+    const tabNotch = new Float32Array(ABINS);
+    const tabFine = new Float32Array(ABINS);
+    const tabSplit = new Float32Array(ABINS);
+    const tabStreak = new Float32Array(ABINS);
+    const tabZone = new Float32Array(ABINS);
+    const tabDash = new Float32Array(ABINS);
+    for (let b = 0; b < ABINS; b++) {
+      const th = ((b + 0.5) / ABINS - 0.5) * 2 * Math.PI;
       const co = Math.cos(th);
       const si = Math.sin(th);
       // three scales along the edge, sampled on circles so they run round the
@@ -465,8 +481,20 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       const stretch = clamp(0.55 + 0.9 * s2 + 0.4 * (s3 - 0.5), 0.3, 1.3); // broad stretches
       const gap = smoothstep((s1 - 0.6) * 7); // short stretches where nothing lifted
       const step = s1 > 0.5 ? 1 : 0.7; // an abrupt step where a flap tore free
-      return clamp(dir * stretch * (1 - 0.95 * gap) * step, 0, 1);
-    };
+      tabPeel[b] = clamp(dir * stretch * (1 - 0.95 * gap) * step, 0, 1);
+      // the peel's own outer edge: a slow wander plus notches and a fibrous fringe
+      tabWander[b] =
+        clamp((fbm(co * (Rbar / 70) + 2.3, si * (Rbar / 70) - 6.1, nseed ^ 0x35, 2) - 0.5) * 2.4, -1, 1) * (2.5 + 5 * tearRough) +
+        clamp((fbm(co * (Rbar / 21) - 3.7, si * (Rbar / 21) + 1.9, nseed ^ 0x39, 2) - 0.5) * 2.4, -1, 1) * (1 + 1.6 * tearRough);
+      tabNotch[b] = smoothstep((fbm(co * (Rbar / 27) + 8.9, si * (Rbar / 27), nseed ^ 0x36, 2) - 0.56) * 7) * (2 + 3 * tearRough);
+      tabFine[b] = clamp((fbm(co * (Rbar / 9) + 3.3, si * (Rbar / 9) + 6.6, nseed ^ 0x37, 2) - 0.5) * 2.6, -1, 1);
+      tabSplit[b] = smoothstep((fbm(co * (Rbar / 40) - 4.7, si * (Rbar / 40) + 8.2, nseed ^ 0x38, 2) - 0.44) * 3.4);
+      tabStreak[b] = clamp((fbm(co * (Rbar / 7) + 6.2, si * (Rbar / 7) - 2.8, nseed ^ 0x76, 2) - 0.5) * 2.6, -1, 1);
+      tabZone[b] = clamp((fbm(co * (Rbar / 120) - 5.1, si * (Rbar / 120) + 9.4, nseed ^ 0x74, 2) - 0.5) * 2.2, -1, 1);
+      tabDash[b] = smoothstep((fbm(co * (Rbar / 16) + 4.4, si * (Rbar / 16) - 1.2, nseed ^ 0x7f, 2) - 0.35) * 4);
+    }
+    /** 0 where the print tore cleanly, up to 1 where a flap of paper lifted. */
+    const peelAt = (th: number): number => tabPeel[abins(th)]!;
     // the paper lip inside the hole is only thick where the layer peeled back, and
     // absent where the print tore cleanly — so the white never rings the hole
     const lipWidthAt = (x: number, y: number): number => {
@@ -577,22 +605,19 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       const oy = (oi - ox) / cw;
       // how much the layer peeled at this point of the outline
       const th = Math.atan2(oy + 0.5 - cyT, ox + 0.5 - cxT);
-      const peel = peelAt(th);
+      const ab = abins(th);
+      const peel = tabPeel[ab]!;
       if (peel <= 0.004) continue; // torn cleanly: the tear line is the photo edge
       const x = i % cw;
       const y = (i - x) / cw;
-      const co = Math.cos(th);
-      const si = Math.sin(th);
       // the peel's own outer edge: a slow wander plus notches and a fibrous fringe,
       // independent of where the tear itself runs
-      const wander =
-        clamp((fbm(co * (Rbar / 70) + 2.3, si * (Rbar / 70) - 6.1, nseed ^ 0x35, 2) - 0.5) * 2.4, -1, 1) * (2.5 + 5 * tearRough) +
-        clamp((fbm(co * (Rbar / 21) - 3.7, si * (Rbar / 21) + 1.9, nseed ^ 0x39, 2) - 0.5) * 2.4, -1, 1) * (1 + 1.6 * tearRough);
-      const notch = smoothstep((fbm(co * (Rbar / 27) + 8.9, si * (Rbar / 27), nseed ^ 0x36, 2) - 0.56) * 7) * (2 + 3 * tearRough);
-      const fine = clamp((fbm(co * (Rbar / 9) + 3.3, si * (Rbar / 9) + 6.6, nseed ^ 0x37, 2) - 0.5) * 2.6, -1, 1);
+      const wander = tabWander[ab]!;
+      const notch = tabNotch[ab]!;
+      const fine = tabFine[ab]!;
       const bw = bw0 * peel;
       // a second, thinner, greyer layer lifted in some of the peeled stretches
-      const split = bw0 * peel * 0.28 * smoothstep((fbm(co * (Rbar / 40) - 4.7, si * (Rbar / 40) + 8.2, nseed ^ 0x38, 2) - 0.44) * 3.4);
+      const split = bw0 * peel * 0.28 * tabSplit[ab]!;
       const edge = clamp(peel * 3, 0, 1);
       const cap = bw0 * 0.9 + 8 * tearRough; // a peel band, not a hairline plus a field
       const outer = Math.min(Math.max(bw + split + (wander + 1.6 * fine) * edge - notch * 0.7, 0), cap);
@@ -601,8 +626,8 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       if (cov <= 0.02) continue;
       // cream-to-light-grey streaks along the tear, a greyer second layer, and the
       // fresh core brighter right at the emulsion edge (more where the curl faces the light)
-      const streak = clamp((fbm(co * (Rbar / 7) + 6.2, si * (Rbar / 7) - 2.8, nseed ^ 0x76, 2) - 0.5) * 2.6, -1, 1);
-      const zone = clamp((fbm(co * (Rbar / 120) - 5.1, si * (Rbar / 120) + 9.4, nseed ^ 0x74, 2) - 0.5) * 2.2, -1, 1);
+      const streak = tabStreak[ab]!;
+      const zone = tabZone[ab]!;
       const grain = clamp((fbm(x * 0.9, y * 0.9, nseed ^ 0x88, 2) - 0.5) * 2.2, -1, 1);
       const gx = distOutside[Math.min(n - 1, i + 1)]! - distOutside[Math.max(0, i - 1)]!;
       const gy = distOutside[Math.min(n - 1, i + cw)]! - distOutside[Math.max(0, i - cw)]!;
@@ -610,7 +635,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       let tone = 8 * streak + 4 * zone + 3 * grain;
       if (d > bw + 0.4) tone -= 9; // the inner layer is older, greyer paper
       // the layer split: a dark broken hairline where the paper tore in two
-      const dash = smoothstep((fbm(co * (Rbar / 16) + 4.4, si * (Rbar / 16) - 1.2, nseed ^ 0x7f, 2) - 0.35) * 4);
+      const dash = tabDash[ab]!;
       tone -= 14 * smoothstep(1 - Math.abs(d - bw) / 1.1) * dash;
       // the brightness is a 1–2 px lip right at the emulsion edge, so a narrow
       // peel band is not swallowed by its own highlight
@@ -652,17 +677,11 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     // peels long strands, so they start at tearRough 0.5 and grow with it ---
     const fibreMix = clamp((tearRough - 0.3) / 0.7, 0, 1);
     if (fibreMix > 0) {
+      // every px of the tear edge grows hairs, band or no band
       const inner: number[] = [];
-      for (let i = 0; i < n; i++) {
-        if (torn[i] === 0 || distInside[i] !== 1) continue;
-        const x = i % cw;
-        const y = (i - x) / cw;
-        // strands come off a peeled edge, not a clean tear line
-        if (peelAt(Math.atan2(y + 0.5 - cyT, x + 0.5 - cxT)) < 0.2) continue;
-        inner.push(i);
-      }
-      const nFib = Math.round((inner.length / 70) * 2.2 * fibreMix);
-      const blend = (xf: number, yf: number, cov: number): void => {
+      for (let i = 0; i < n; i++) if (torn[i] !== 0 && distInside[i] === 1) inner.push(i);
+      const nFib = Math.round((inner.length / 55) * 2.6 * fibreMix);
+      const blend = (xf: number, yf: number, cov: number, onPhoto = false): void => {
         const xi = Math.floor(xf);
         const yi = Math.floor(yf);
         const fx = xf - xi;
@@ -675,7 +694,8 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
             const py = yi + ty;
             if (px < 0 || py < 0 || px >= cw || py >= ch) continue;
             const ii = py * cw + px;
-            if (torn[ii] === 0 || hideMask[ii] !== 0) continue;
+            if (onPhoto ? torn[ii] !== 0 : torn[ii] === 0) continue;
+            if (hideMask[ii] !== 0) continue;
             const p = ii * 4;
             for (let chn = 0; chn < 3; chn++) data[p + chn] = clamp(Math.round(data[p + chn]! + (PAPER[chn] - data[p + chn]!) * w), 0, 255);
             data[p + 3] = 255;
@@ -701,7 +721,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
         const gy = distInside[Math.min(n - 1, si + cw)]! - distInside[Math.max(0, si - cw)]!;
         const gl = Math.hypot(gx, gy) || 1;
         let ang = Math.atan2(gy / gl, gx / gl) + (prng.random() - 0.5) * 0.9;
-        const len = 6 + prng.random() * 13 * (0.55 + 0.45 * fibreMix);
+        const len = 8 + prng.random() * (17 + 8 * tearRough) * (0.7 + 0.3 * fibreMix);
         const curl = (prng.random() * 2 - 1) * 0.035; // slightly curved, never a straight pin
         let x = sx + 0.5;
         let y = sy + 0.5;
@@ -713,7 +733,33 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
           const ii = Math.floor(y) * cw + Math.floor(x);
           if (torn[ii] === 0) break; // reached the paper edge
           castThread(x + 1.1, y + 1.8);
-          blend(x, y, 0.78);
+          blend(x, y, 0.88);
+        }
+      }
+      // short hairs lying out of the peel band's photo-side edge, onto the print
+      const bandEdge: number[] = [];
+      for (let i = 0; i < n; i++) if (bandSet[i] !== 0 && distOutside[i]! > bwArr[i]! - 1.6) bandEdge.push(i);
+      const nShort = Math.round((bandEdge.length / 26) * (0.4 + 0.6 * fibreMix));
+      for (let f = 0; f < nShort; f++) {
+        const si = bandEdge[prng.randrange(bandEdge.length)]!;
+        const sx = si % cw;
+        const sy = (si - sx) / cw;
+        // outward, onto the photo (the distance to the hole grows that way)
+        const gx = distOutside[Math.min(n - 1, si + 1)]! - distOutside[Math.max(0, si - 1)]!;
+        const gy = distOutside[Math.min(n - 1, si + cw)]! - distOutside[Math.max(0, si - cw)]!;
+        const gl = Math.hypot(gx, gy) || 1;
+        let ang = Math.atan2(gy / gl, gx / gl) + (prng.random() - 0.5) * 0.9;
+        const len = 2 + prng.random() * 4;
+        let x = sx + 0.5;
+        let y = sy + 0.5;
+        for (let t = 0; t < len; t += 0.5) {
+          ang += (prng.random() - 0.5) * 0.1;
+          x += Math.cos(ang) * 0.5;
+          y += Math.sin(ang) * 0.5;
+          if (x < 0 || y < 0 || x >= cw || y >= ch) break;
+          const ii = Math.floor(y) * cw + Math.floor(x);
+          if (torn[ii] !== 0) break; // must stay on the photo side
+          blend(x, y, 0.62, true);
         }
       }
     }
@@ -752,7 +798,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     const edge1: number[] = [];
     for (let i = 0; i < n; i++) if (distOutside[i] === 1) edge1.push(i);
     if (edge1.length > 0) {
-      const perEdge = 0.4 + 1.4 * tearRough; // a few per 100 px of edge, more at rough 1
+      const perEdge = 1.2 + 3 * tearRough; // a few per 100 px of edge, many at rough 1
       const nCracks = Math.max(1, Math.round((edge1.length / 100) * perEdge));
       const crackSet = new Uint8Array(n);
       const paintHair = (xf: number, yf: number, m: number): void => {
@@ -766,7 +812,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
         const p = ii * 4;
         for (let chn = 0; chn < 3; chn++) {
           // exposed paper in the crack, but the walls shade it: never a white line
-          const v = PAPER[chn] * m * 0.34 + data[p + chn]! * 0.66;
+          const v = PAPER[chn] * m * 0.5 + data[p + chn]! * 0.5;
           data[p + chn] = clamp(Math.round(data[p + chn]! + fade * (v - data[p + chn]!)), 0, 255);
         }
         data[p + 3] = 255;
@@ -797,14 +843,13 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
         const oi = origin[si]!;
         const oox = oi % cw;
         const ooy = (oi - oox) / cw;
-        if (peelAt(Math.atan2(ooy + 0.5 - cyT, oox + 0.5 - cxT)) < 0.12) continue;
-        queue.push({ x: sx + 0.5, y: sy + 0.5, ang: Math.atan2(sy - ooy, sx - oox), left: 3 + prng.random() * (7 + 10 * tearRough), wide: prng.random() < 0.3, gen: 0 });
+        queue.push({ x: sx + 0.5, y: sy + 0.5, ang: Math.atan2(sy - ooy, sx - oox), left: 5 + prng.random() * (12 + 18 * tearRough), wide: prng.random() < 0.3, gen: 0 });
       }
       while (queue.length > 0) {
         const cr = queue.shift()!;
         const steps = Math.ceil(cr.left);
         for (let st = 0; st < steps; st++) {
-          cr.ang += (prng.random() - 0.5) * 0.55; // random walk
+          cr.ang += (prng.random() - 0.5) * 0.45; // random walk
           cr.x += Math.cos(cr.ang);
           cr.y += Math.sin(cr.ang);
           const xi = Math.floor(cr.x);
@@ -828,7 +873,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
             dpy = -dpy;
           }
           darkBeside(cr.x + dpx * 1.7, cr.y + dpy * 1.7);
-          if (cr.gen < 2 && st >= 2 && prng.random() < (0.08 + 0.3 * tearRough) * (cr.gen === 0 ? 1 : 0.5)) {
+          if (cr.gen < 2 && st >= 2 && prng.random() < (0.07 + 0.2 * tearRough) * (cr.gen === 0 ? 1 : 0.5)) {
             // forking splay, and at high roughness a fork can fork again
             queue.push({ x: cr.x, y: cr.y, ang: cr.ang + (prng.random() < 0.5 ? 1 : -1) * (0.5 + prng.random() * 0.5), left: cr.left * (0.3 + 0.3 * prng.random()), wide: false, gen: cr.gen + 1 });
           }
