@@ -457,7 +457,7 @@ describe('the peel band is uneven, not an outline drawn round the hole', () => {
   }
 });
 
-describe('the small details stay: cracks in the print, hairs in the hole', () => {
+describe('cracks in the print stay; no loose hairs in the hole (owner)', () => {
   // Flat mid-grey photo, Dark backdrop: the print is 128, paper is near 242, the
   // surface under the hole is near 30, so a single luminance threshold per pixel
   // separates a crack hairline (~180) from paper and from the photo.
@@ -505,10 +505,11 @@ describe('the small details stay: cracks in the print, hairs in the hole', () =>
   };
 
   for (const seed of [1, 2, 3]) {
-    it(`seed ${seed}: hairline cracks and paper fibres are there at tearRough 1`, () => {
+    it(`seed ${seed}: hairline cracks are there and no hairs reach into the hole at tearRough 1`, () => {
       const { cracks, fibres } = details(seed);
       expect(cracks, `crack pixels ${cracks}`).toBeGreaterThanOrEqual(40);
-      expect(fibres, `fibre pixels ${fibres}`).toBeGreaterThanOrEqual(30);
+      // only the lip's dithered specks remain (27-37); the old hairs gave 80-108
+      expect(fibres, `fibre-like pixels ${fibres}`).toBeLessThan(55);
     });
   }
 });

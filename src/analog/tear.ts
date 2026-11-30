@@ -4,7 +4,7 @@
  * `tearRough` is the whole story of the rip: 0 is a fairly clean tear (a few
  * long runs, a slight bow, a fine tooth, a narrow peel band) and 1 is a
  * violent one (up to 12 runs, deep bays, 11–15 px jaggedness at two scales,
- * a wide stepped peel band, long fibres, forking cracks). Everything in
+ * a wide stepped peel band, forking cracks). Everything in
  * between scales linearly with it.
  *
  * The outline (`tornMask`) is ripped paper: 5–12 vertices at seeded angles
@@ -28,9 +28,8 @@
  * print split, cream-to-grey tonal streaks along the tear, a brighter core
  * right at the emulsion edge, a dark broken hairline for the film's
  * cross-section and a highlight where the lifted emulsion curls towards the
- * light. Inside the hole edge is a thin paper lip with its own fibres; at
- * `tearRough` ≥ 0.5 long (8–25 px) curved fibres stick out into the gap and
- * throw hairlines of shadow onto the surface. Thin emulsion cracks branch
+ * light. Inside the hole edge is a thin paper lip (no loose hairs: the owner
+ * didn't like them). Thin emulsion cracks branch
  * from the edge into the photo: 1–2 px random walks, 5–50 px, forking more
  * often as roughness rises, each an exposed-paper hairline with a faint dark
  * line beside it, a few per 100 px of edge. The torn-paper lip and the
@@ -754,108 +753,6 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       data[p] = clamp(Math.round(data[p]! * k), 0, 255);
       data[p + 1] = clamp(Math.round(data[p + 1]! * k), 0, 255);
       data[p + 2] = clamp(Math.round(data[p + 2]! * k), 0, 255);
-    }
-
-    // --- long paper fibres sticking out into the hole, each throwing a hairline
-    // of shadow onto the surface. A clean rip keeps its edge; a violent one
-    // peels long strands, so they start at tearRough 0.5 and grow with it ---
-    const fibreMix = clamp((tearRough - 0.3) / 0.7, 0, 1);
-    if (fibreMix > 0) {
-      // every px of the tear edge grows hairs, band or no band
-      const inner: number[] = [];
-      for (let i = 0; i < n; i++) if (torn[i] !== 0 && distInside[i] === 1) inner.push(i);
-      const nFib = Math.round((inner.length / 55) * 2.6 * fibreMix);
-      const blend = (xf: number, yf: number, cov: number, onPhoto = false): void => {
-        const xi = Math.floor(xf);
-        const yi = Math.floor(yf);
-        const fx = xf - xi;
-        const fy = yf - yi;
-        for (let ty = 0; ty <= 1; ty++) {
-          for (let tx = 0; tx <= 1; tx++) {
-            const w = (tx === 0 ? 1 - fx : fx) * (ty === 0 ? 1 - fy : fy) * cov;
-            if (w <= 0.04) continue;
-            const px = xi + tx;
-            const py = yi + ty;
-            if (px < 0 || py < 0 || px >= cw || py >= ch) continue;
-            const ii = py * cw + px;
-            if (onPhoto ? torn[ii] !== 0 : torn[ii] === 0) continue;
-            if (hideMask[ii] !== 0) continue;
-            const p = ii * 4;
-            for (let chn = 0; chn < 3; chn++) data[p + chn] = clamp(Math.round(data[p + chn]! + (PAPER[chn] - data[p + chn]!) * w), 0, 255);
-            data[p + 3] = 255;
-          }
-        }
-      };
-      const castThread = (xf: number, yf: number): void => {
-        if (transparent) return;
-        const xi = Math.round(xf);
-        const yi = Math.round(yf);
-        if (xi < 0 || yi < 0 || xi >= cw || yi >= ch) return;
-        const ii = yi * cw + xi;
-        if (torn[ii] === 0 || hideMask[ii] !== 0 || paperSet[ii] !== 0) return;
-        const p = ii * 4;
-        for (let chn = 0; chn < 3; chn++) data[p + chn] = clamp(Math.round(data[p + chn]! * 0.7), 0, 255);
-      };
-      for (let f = 0; f < nFib; f++) {
-        const si = inner[prng.randrange(inner.length)]!;
-        const sx = si % cw;
-        const sy = (si - sx) / cw;
-        // into the hole: the direction the edge distance grows
-        const gx = distInside[Math.min(n - 1, si + 1)]! - distInside[Math.max(0, si - 1)]!;
-        const gy = distInside[Math.min(n - 1, si + cw)]! - distInside[Math.max(0, si - cw)]!;
-        const gl = Math.hypot(gx, gy) || 1;
-        let ang = Math.atan2(gy / gl, gx / gl) + (prng.random() - 0.5) * 0.9;
-        const len = 8 + prng.random() * (17 + 8 * tearRough) * (0.7 + 0.3 * fibreMix);
-        const curl = (prng.random() * 2 - 1) * 0.035; // slightly curved, never a straight pin
-        let x = sx + 0.5;
-        let y = sy + 0.5;
-        for (let t = 0; t < len; t += 0.5) {
-          ang += curl + (prng.random() - 0.5) * 0.07;
-          x += Math.cos(ang) * 0.5;
-          y += Math.sin(ang) * 0.5;
-          if (x < 0 || y < 0 || x >= cw || y >= ch) break;
-          const ii = Math.floor(y) * cw + Math.floor(x);
-          if (torn[ii] === 0) break; // reached the paper edge
-          castThread(x + 1.1, y + 1.8);
-          blend(x, y, 0.88);
-        }
-      }
-      // short hairs lying out of the peel band's photo-side edge, onto the print
-      const bandEdge: number[] = [];
-      for (let i = 0; i < n; i++) if (bandSet[i] !== 0 && distOutside[i]! > bwArr[i]! - 1.6) bandEdge.push(i);
-      const nShort = Math.round((bandEdge.length / 26) * (0.4 + 0.6 * fibreMix));
-      for (let f = 0; f < nShort; f++) {
-        const si = bandEdge[prng.randrange(bandEdge.length)]!;
-        const sx = si % cw;
-        const sy = (si - sx) / cw;
-        // outward, onto the photo (the distance to the hole grows that way)
-        const gx = distOutside[Math.min(n - 1, si + 1)]! - distOutside[Math.max(0, si - 1)]!;
-        const gy = distOutside[Math.min(n - 1, si + cw)]! - distOutside[Math.max(0, si - cw)]!;
-        const gl = Math.hypot(gx, gy) || 1;
-        let ang = Math.atan2(gy / gl, gx / gl) + (prng.random() - 0.5) * 0.9;
-        const len = 2 + prng.random() * 4;
-        let x = sx + 0.5;
-        let y = sy + 0.5;
-        for (let t = 0; t < len; t += 0.5) {
-          ang += (prng.random() - 0.5) * 0.1;
-          x += Math.cos(ang) * 0.5;
-          y += Math.sin(ang) * 0.5;
-          if (x < 0 || y < 0 || x >= cw || y >= ch) break;
-          const ii = Math.floor(y) * cw + Math.floor(x);
-          if (torn[ii] !== 0) break; // must stay on the photo side
-          blend(x, y, 0.62, true);
-          // a faint dark side, like the wall of a hairline crack: no floating shadow
-          const dx2 = Math.floor(x) + 1;
-          const dy2 = Math.floor(y) + 1;
-          if (dx2 >= 0 && dy2 >= 0 && dx2 < cw && dy2 < ch) {
-            const jj = dy2 * cw + dx2;
-            if (torn[jj] === 0 && hideMask[jj] === 0 && bandSet[jj] === 0) {
-              const q = jj * 4;
-              for (let chn = 0; chn < 3; chn++) data[q + chn] = clamp(Math.round(data[q + chn]! * 0.86), 0, 255);
-            }
-          }
-        }
-      }
     }
 
     // --- height: torn-paper lip ridge + lifted emulsion edge past the band ---
