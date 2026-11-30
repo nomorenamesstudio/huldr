@@ -66,6 +66,7 @@ describe('ANALOG_SLIDERS', () => {
       ['burnSize', 'Spread', 'burn'],
       ['burnRim', 'Rim', 'burn'],
       ['tearRough', 'Roughness', 'tear'],
+      ['tearPaper', 'Paper', 'tear'],
       ['scratchSpread', 'Spread', 'scratch'],
       ['scratchViolence', 'Violence', 'scratch'],
       ['scratchWidth', 'Stroke width', 'scratch'],

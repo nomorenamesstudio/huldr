@@ -483,6 +483,8 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
   const [br, bg, bb, ba] = backdropRgba(a.backdrop);
   const transparent = a.backdrop === 'transparent';
   const tearRough = a.tearRough;
+  // how much white paper shows (owner): 0 = the old look (clean stretches bare), 1 = a wide band and a 2-3 px lip all round
+  const paper = a.tearPaper ?? 0.5;
   const W = image.W;
   const H = image.H;
   const B = c.b;
@@ -578,16 +580,16 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     }
     /** 0 where the print tore cleanly, up to 1 where a flap of paper lifted. */
     const peelAt = (th: number): number => tabPeel[abins(th)]!;
-    // the paper lip inside the hole is only thick where the layer peeled back, and
-    // absent where the print tore cleanly — so the white never rings the hole
+    // the paper lip inside the hole is thick where the layer peeled back, and a thin
+    // uneven 1-2 px of white where the print tore cleanly: some white everywhere (owner)
     const lipWidthAt = (x: number, y: number): number => {
       const p = peelAt(Math.atan2(y + 0.5 - cyT, x + 0.5 - cxT));
-      if (p <= 0.06) return 0;
+      if (p <= 0.06) return paper <= 0.05 ? 0 : (1 + 2 * paper) * (0.7 + 0.6 * fbm(x * 0.3 + 5.1, y * 0.3 - 9.4, nseed ^ 0x2e, 2));
       // a peeled edge frays at two scales, only where paper is exposed
       const fray =
         (fbm(x * 0.55 + 41.7, y * 0.55 - 13.2, nseed ^ 0x2c, 1) - 0.5) * 2 * 4.6 * tearRough * p +
         (fbm(x * 0.09 - 17.3, y * 0.09 + 7.7, nseed ^ 0x2d, 2) - 0.5) * 2 * 2.2 * tearRough * p;
-      return Math.min(4.5, Math.max(0.6, 0.6 + (BORDER_MAX - 1.2) * p + fray));
+      return Math.min(4.5, Math.max(paper <= 0.05 ? 0.6 : (1 + 2 * paper) * 0.7, 0.6 + (BORDER_MAX - 1.2) * p + fray));
     };
 
     // --- fill backdrop: the surface the print sits on, finely textured, never flat ---
@@ -678,7 +680,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     // fibrous fringe, and a thinner greyer layer shows where the paper split ---
     const bandSet = new Uint8Array(n);
     const bwArr = new Float32Array(n); // outer edge of the peel: the lift ridge sits there
-    const bw0 = BAND_MIN + (BAND_MAX - BAND_MIN) * tearRough;
+    const bw0 = (BAND_MIN + (BAND_MAX - BAND_MIN) * tearRough) * (0.4 + 1.2 * paper);
     const reach = BAND_MAX + SPLIT_MAX + 16;
     for (let i = 0; i < n; i++) {
       const d = distOutside[i]!;

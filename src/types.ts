@@ -14,8 +14,8 @@ export type AnalogEffect = 'burn' | 'tear' | 'scratch';
 export type Backdrop = 'white' | 'dark' | 'transparent';
 // numbers are 0..1 sliders, one value per effect shared by all boxes with it;
 // scratchSpread optional so existing AnalogSettings literals type-check (missing = ANALOG_DEFAULTS)
-export type AnalogSettings = { backdrop: Backdrop; burnSize: number; burnRim: number; tearRough: number; scratchViolence: number; scratchWidth: number; scratchSpread?: number };
-export const ANALOG_DEFAULTS: AnalogSettings = { backdrop: 'dark', burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5, scratchSpread: 0.35 };
+export type AnalogSettings = { backdrop: Backdrop; burnSize: number; burnRim: number; tearRough: number; scratchViolence: number; scratchWidth: number; scratchSpread?: number; tearPaper?: number };
+export const ANALOG_DEFAULTS: AnalogSettings = { backdrop: 'dark', burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5 };
 
 export type Settings = {
   intensity: number;

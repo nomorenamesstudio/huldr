@@ -22,6 +22,7 @@ export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
   { key: 'burnSize', label: 'Spread', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'burnRim', label: 'Rim', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'tearRough', label: 'Roughness', group: 'tear', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'tearPaper', label: 'Paper', group: 'tear', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'scratchSpread', label: 'Spread', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.35 },
   { key: 'scratchViolence', label: 'Violence', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'scratchWidth', label: 'Stroke width', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },

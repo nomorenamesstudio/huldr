@@ -103,7 +103,7 @@ describe('sanitize (trust boundary)', () => {
     expect(sanitizeAnalog(undefined)).toEqual(ANALOG_DEFAULTS);
     expect(
       sanitizeAnalog({ backdrop: 'purple', burnSize: -3, burnRim: NaN, tearRough: 0.7, scratchViolence: 99, scratchWidth: 'x' }),
-    ).toEqual({ backdrop: 'dark', burnSize: 0, burnRim: 0.5, tearRough: 0.7, scratchViolence: 1, scratchWidth: 0.5, scratchSpread: 0.35 });
+    ).toEqual({ backdrop: 'dark', burnSize: 0, burnRim: 0.5, tearRough: 0.7, scratchViolence: 1, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5 });
     expect(sanitizeAnalog({ backdrop: 'dark', burnSize: 0.25 })).toEqual({ ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize: 0.25 });
   });
 

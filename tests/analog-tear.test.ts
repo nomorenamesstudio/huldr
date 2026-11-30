@@ -354,11 +354,44 @@ describe('roughness changes the rip itself, not just its tone', () => {
     return paper;
   }
 
-  function metrics(seed: number, tearRough: number): { ratio: number; paper: number } {
-    const { image, dirty } = renderTear(flat, RIP, seed, { backdrop: 'dark', tearRough });
+  // Paper 0: the tear line on its own (Paper's white lip would smooth the dark outline)
+  function metrics(seed: number, tearRough: number, tearPaper = 0): { ratio: number; paper: number } {
+    const { image, dirty } = renderTear(flat, RIP, seed, { backdrop: 'dark', tearRough, tearPaper });
     expect(dirty.length).toBe(1);
     const r = dirty[0]!;
     return { ratio: holeOutlineRatio(image, r), paper: paperPixels(image, r) };
+  }
+
+  /** Share of 64 rays from the hole's centre that reach plain photo without crossing
+   *  white paper: where the tear has no white at all. */
+  function bareEdge(seed: number, tearPaper: number): number {
+    const { image } = renderTear(flat, RIP, seed, { backdrop: 'dark', tearRough: 0.5, tearPaper });
+    const cx = RIP.x + RIP.w / 2, cy = RIP.y + RIP.h / 2;
+    let bare = 0;
+    for (let k = 0; k < 64; k++) {
+      const a = (k / 64) * 2 * Math.PI;
+      let white = false, photoRun = 0, lastDark = -1;
+      for (let t = 0; t < 220; t += 0.5) {
+        const x = Math.round(cx + Math.cos(a) * t), y = Math.round(cy + Math.sin(a) * t);
+        if (x < 0 || y < 0 || x >= Rw || y >= Rh) break;
+        const l = luma(image, x, y);
+        if (l < 100) lastDark = t;
+        // paper (even shaded) right at the hole's edge; a crack further out doesn't count
+        if (l > 150 && lastDark >= 0 && t - lastDark <= 4) white = true;
+        photoRun = l > 118 && l < 138 ? photoRun + 1 : 0;
+        if (photoRun >= 6) break; // reached plain photo
+      }
+      if (!white) bare++;
+    }
+    return bare / 64;
+  }
+
+  for (const seed of [1, 2, 3]) {
+    it(`seed ${seed}: Paper adds white: more at 1 than 0, and from 0.5 up white runs all the way round (owner)`, () => {
+      expect(metrics(seed, 0.5, 1).paper).toBeGreaterThan(metrics(seed, 0.5, 0).paper * 1.5);
+      expect(bareEdge(seed, 0.5), 'share of rays meeting no white').toBe(0);
+      expect(bareEdge(seed, 0), 'Paper 0 keeps bare stretches').toBeGreaterThan(0.05);
+    });
   }
 
   for (const seed of [1, 2, 3]) {

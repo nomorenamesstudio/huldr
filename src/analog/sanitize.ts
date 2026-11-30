@@ -16,6 +16,7 @@ export function sanitizeAnalog(a: unknown): AnalogSettings {
     scratchViolence: num('scratchViolence'),
     scratchWidth: num('scratchWidth'),
     scratchSpread: num('scratchSpread'),
+    tearPaper: num('tearPaper'),
   };
 }
 
