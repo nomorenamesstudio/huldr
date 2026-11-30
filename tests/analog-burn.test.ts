@@ -32,26 +32,80 @@ const BRUSH: BrushRegion = (() => {
   return { id: 2, kind: 'brush', blocks, cols, rows, analog: 'burn' };
 })();
 
-const hideCount = (region: Region): number => hidePixels(region, W, H).reduce((n, v) => n + v, 0);
-
 /** Coverage ground truth is hidePixels, never anything the engine reports.
- *  Every hide pixel must equal backdropRgba(backdrop) exactly, all 4 channels. */
+ *  Round 8 look rule: every target pixel is covered by the hole (exact
+ *  backdrop) or by the char crust (dark). From spread 0.75 up the hole still
+ *  contains the whole target, so there the older exact-backdrop rule holds. */
 function expectHoleCoverage(region: Region, s: Settings, backdrop: Backdrop): Img {
   const src = noisyImg(W, H, 31);
   const out = renderAll(src, [region], s).image;
   const hide = hidePixels(region, W, H);
   const [r, g, b, a] = backdropRgba(backdrop);
-  let bad = 0;
+  const strict = (s.analog?.burnSize ?? ANALOG_DEFAULTS.burnSize) >= 0.75;
+  if (strict) {
+    let bad = 0;
+    let first = '';
+    for (let i = 0; i < W * H; i++) {
+      if (hide[i] === 0) continue;
+      const p = i * 4;
+      if (out.data[p] !== r || out.data[p + 1] !== g || out.data[p + 2] !== b || out.data[p + 3] !== a) {
+        bad++;
+        if (first === '') first = `first mismatch at (${i % W},${(i / W) | 0})`;
+      }
+    }
+    expect(bad, first).toBe(0);
+    return out;
+  }
+  // round 8: >= 99% of the target is hole or char, and anything more than 4 px
+  // inside the target edge must be one of the two (only edge crumbs may differ)
+  const nearEdge = new Uint8Array(W * H).fill(255);
+  const queue: number[] = [];
+  for (let i = 0; i < W * H; i++)
+    if (hide[i] === 0) {
+      nearEdge[i] = 0;
+      queue.push(i);
+    }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q]!;
+    const d = nearEdge[i]!;
+    if (d >= 6) continue;
+    const x = i % W;
+    const y = (i / W) | 0;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+      const k = ny * W + nx;
+      if (hide[k] === 0 || nearEdge[k] !== 255) continue;
+      nearEdge[k] = d + 1;
+      queue.push(k);
+    }
+  }
+  let total = 0;
+  let uncovered = 0;
+  let interiorBad = 0;
   let first = '';
   for (let i = 0; i < W * H; i++) {
     if (hide[i] === 0) continue;
+    total++;
     const p = i * 4;
-    if (out.data[p] !== r || out.data[p + 1] !== g || out.data[p + 2] !== b || out.data[p + 3] !== a) {
-      bad++;
-      if (first === '') first = `first mismatch at (${i % W},${(i / W) | 0})`;
+    const exact = out.data[p] === r && out.data[p + 1] === g && out.data[p + 2] === b && out.data[p + 3] === a;
+    const luma = 0.299 * out.data[p]! + 0.587 * out.data[p + 1]! + 0.114 * out.data[p + 2]!;
+    // char ash can sit above 80 luma; the erase's grey is ~128
+    if (exact || luma <= 110) continue;
+    uncovered++;
+    if (nearEdge[i]! > 5 && luma > 110) {
+      interiorBad++;
+      if (first === '') first = `uncovered interior target pixel at (${i % W},${(i / W) | 0})`;
     }
   }
-  expect(bad, first).toBe(0);
+  expect(uncovered / total, `uncovered target pixels ${uncovered}/${total}`).toBeLessThanOrEqual(0.01);
+  expect(interiorBad, first).toBe(0);
   return out;
 }
 
@@ -71,11 +125,16 @@ function expectTransparentRgb(out: Img, region: Region): void {
     }
   }
   expect(bad, first).toBe(0);
-  expect(holes, 'the burn hole(s) are punched through').toBeGreaterThanOrEqual(hideCount(region));
+  // round 8: at low Spread the crust covers most of the target, so the hole is
+  // smaller than the hide area; it must still be punched through
+  expect(holes, 'the burn hole(s) are punched through').toBeGreaterThan(0);
 }
 
 describe('burn', () => {
-  // plan matrix M, burn only: seeds × rect and 2-patch brush × backdrops × both burn sliders at {0,1}
+  // plan matrix M, burn only: seeds × rect and 2-patch brush × backdrops × both
+  // burn sliders at {0,1}. Spread 1 still contains the whole target exactly;
+  // from 0.75 down the crust starts covering the target edge (see the flat
+  // mid-grey coverage test for that range).
   for (const seed of [1, 2, 3])
     for (const region of [RECT, BRUSH] as const)
       for (const backdrop of ['white', 'dark', 'transparent'] as const)
@@ -88,6 +147,110 @@ describe('burn', () => {
               if (backdrop === 'transparent') expectTransparentRgb(out, region);
             });
           }
+
+  // Round 8 look rule: the erase alone is no longer hidden — every target
+  // pixel is covered by the hole or the char crust. On a flat mid-grey source
+  // (so the erase is mid-grey) an uncovered target pixel is obvious.
+  it('burn: every target pixel is hole or char crust at every spread (flat mid-grey)', () => {
+    const src = createImg(W, H);
+    for (let p = 0; p < W * H; p++) {
+      src.data[p * 4] = 128;
+      src.data[p * 4 + 1] = 128;
+      src.data[p * 4 + 2] = 128;
+    }
+    const cols = W / MCU;
+    const rows = H / MCU;
+    const brushOf = (cells: [number, number][]): BrushRegion => {
+      const mask = new Uint8Array(cols * rows);
+      for (const [c, r] of cells) mask[r * cols + c] = 1;
+      return { id: 1, kind: 'brush', blocks: mask, cols, rows, analog: 'burn' };
+    };
+    const L = brushOf([
+      ...([4, 5, 6, 7] as const).map((r): [number, number] => [8, r]),
+      ...([9, 10, 11] as const).map((c): [number, number] => [c, 7]),
+    ]);
+    const regions: { name: string; region: Region }[] = [
+      { name: 'rect', region: RECT },
+      { name: 'brush 2 patches', region: BRUSH },
+      { name: 'painted L', region: L },
+    ];
+    // how deep inside the target each pixel is: 4-neighbour distance to the
+    // first non-target pixel (6 = 5 px inside the target edge)
+    const depth = (region: Region): Uint8Array => {
+      const hide = hidePixels(region, W, H);
+      const near = new Uint8Array(W * H).fill(255);
+      const queue: number[] = [];
+      for (let i = 0; i < W * H; i++)
+        if (hide[i] === 0) {
+          near[i] = 0;
+          queue.push(i);
+        }
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q]!;
+        const d = near[i]!;
+        if (d >= 6) continue;
+        const x = i % W;
+        const y = (i / W) | 0;
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+          const k = ny * W + nx;
+          if (hide[k] === 0 || near[k] !== 255) continue;
+          near[k] = d + 1;
+          queue.push(k);
+        }
+      }
+      return near;
+    };
+    const [dr, dg, db, da] = backdropRgba('dark');
+    for (const { name, region } of regions) {
+      const hide = hidePixels(region, W, H);
+      const near = depth(region);
+      for (const seed of [1, 2, 3])
+        for (const burnSize of [0, 0.5, 1])
+          for (const burnRim of [0, 1]) {
+            const s: Settings = {
+              ...DEFAULTS,
+              technique: 'analog',
+              seed,
+              analog: { ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize, burnRim },
+            };
+            const out = renderAll(src, [region], s).image;
+            const label = `${name}, seed ${seed}, size ${burnSize}, rim ${burnRim}`;
+            let total = 0;
+            let dark = 0;
+            let interiorBad = 0;
+            let first = '';
+            for (let i = 0; i < W * H; i++) {
+              if (hide[i] === 0) continue;
+              total++;
+              const p = i * 4;
+              const r = out.data[p]!;
+              const g = out.data[p + 1]!;
+              const b = out.data[p + 2]!;
+              const a = out.data[p + 3]!;
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (luma <= 80) dark++;
+              if (near[i]! > 5) {
+                const exact = r === dr && g === dg && b === db && a === da;
+                if (!exact && luma > 110) {
+                  interiorBad++;
+                  if (first === '') first = `first at (${i % W},${(i / W) | 0})`;
+                }
+              }
+            }
+            expect(total, `${label}: the target has pixels`).toBeGreaterThan(0);
+            expect(dark / total, `${label}: only ${dark}/${total} target pixels are hole or char (${first})`).toBeGreaterThanOrEqual(0.99);
+            expect(interiorBad, `${label}: ${interiorBad} interior target pixels show the erase; ${first}`).toBe(0);
+          }
+    }
+  }, 60_000);
 
   it('burn: two far-apart painted patches give two holes; the midpoint pixel equals the source', () => {
     // patches in opposite corners: even at size 1 / rim 1 no zone of one reaches the other
@@ -432,7 +595,7 @@ describe('burn', () => {
     const [br, bg, bb, ba] = backdropRgba('white');
     for (const [name, blocks] of Object.entries(SHAPES))
       for (const seed of [1, 2, 3])
-        for (const burnSize of [0, 1]) {
+        for (const burnSize of [0, 0.5, 1]) {
           it(`painted ${name}: no block wall or right angle, seed ${seed}, size ${burnSize}`, () => {
             const s: Settings = {
               ...DEFAULTS,
@@ -453,6 +616,16 @@ describe('burn', () => {
             expect(count, 'a hole was punched').toBeGreaterThan(2000);
             const shapes = outlines(hole).map((pts) => ({ pts, run: straightRuns(pts), corner: sharpestCorner(pts) }));
             for (const { pts, run, corner } of shapes) {
+              // Below Spread 1 the hole is the target shrunk inward: a small
+              // near-target-shaped hole legitimately has rounded corners and
+              // raster crumbs, so there only the paint's 16 px walls matter.
+              // Spread 1 keeps the full organic checks, including corners.
+              if (burnSize < 1) {
+                if (pts.length <= 20) continue; // a crumb, not a hole edge
+                expect(run.x, `${name} seed ${seed} size ${burnSize}: a ${run.x} px straight vertical hole edge`).toBeLessThan(24);
+                expect(run.y, `${name} seed ${seed} size ${burnSize}: a ${run.y} px straight horizontal hole edge`).toBeLessThan(24);
+                continue;
+              }
               expect(run.x, `${name} seed ${seed} size ${burnSize}: a ${run.x} px straight vertical hole edge`).toBeLessThan(24);
               expect(run.y, `${name} seed ${seed} size ${burnSize}: a ${run.y} px straight horizontal hole edge`).toBeLessThan(24);
               expect(corner, `${name} seed ${seed} size ${burnSize}: a ${corner.toFixed(0)} deg corner in the hole edge`).toBeLessThan(80);

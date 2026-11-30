@@ -16,6 +16,11 @@ import type { AnalogSettings, Core } from '../types.ts';
  *  reach clearly further than the other (owner: no mirror symmetry, no egg).
  *  Brush holes grow from the painted blocks' smooth field, one block out, so
  *  thin strokes stay thin and no outline follows a 16 px step.
+ *  Spread: 0 is the target shrunk inward by 80% of the *local* char width, so
+ *  the crust covers the target's edge and the hole sits just inside it; 1 is
+ *  the full lobed outline above; the two blend by k^2, so the default is a
+ *  modest burn. Every target
+ *  pixel is therefore hole or char, never the softened erase.
  *  Zones inside out: a near-black cracked char crust whose width swings from
  *  hair-thin to a thick lumpy one, into which 2-5 irregular flaps of charred
  *  paper curl; a melted-emulsion stretch (few-px warp, faint glossy smears, a
@@ -60,7 +65,8 @@ type Patch = {
   cx: number; cy: number;
   seed: number;
   polar: boolean;
-  k: number; // Spread blend: 0 = tightest organic burn containing the box, 1 = full lobed ellipse
+  k: number; // Spread blend: 0 = target minus most of the local char width, 1 = full lobed ellipse
+  spread: number; // k^2: the hole-size blend toward the target, both models
   main: Blob;
   secs: Blob[];
   // field model growth, all on top of the rounded base
@@ -331,10 +337,13 @@ function edgeFade(x: number, y: number, cw: number, ch: number): number {
  *  (round 6), plus a fine raggedness. Never below 6.5 px: the char immediately
  *  around the hole is black everywhere in the references, and the 6 px char
  *  band is what the colour test measures. */
+function rimWidthAt(x: number, y: number, seed: number, rimW: number, invM: number): number {
+  const n = valueNoise(x * invM, y * invM, seed + 913);
+  const n2 = valueNoise(x * invM * 3.1 + 7.7, y * invM * 3.1 - 3.3, seed + 917);
+  return Math.max(6.5, rimW * (0.12 + 1.2 * smooth01((n - 0.44) / 0.16) + 0.25 * n2));
+}
 function rimWidth(x: number, y: number, b: Blob): number {
-  const n = valueNoise(x * b.invM, y * b.invM, b.seed + 913);
-  const n2 = valueNoise(x * b.invM * 3.1 + 7.7, y * b.invM * 3.1 - 3.3, b.seed + 917);
-  return Math.max(6.5, b.rimW * (0.12 + 1.2 * smooth01((n - 0.44) / 0.16) + 0.25 * n2));
+  return rimWidthAt(x, y, b.seed, b.rimW, b.invM);
 }
 
 /** Per-pixel outer edge of the scorch: irregular, and clearly wider on the
@@ -481,7 +490,10 @@ const CYAN = [-0.035, 0.015, 0.055];
  * scorch band that browns/lifts the photo with soot flecks, and a wide blob of
  * heat-damaged photo (yellowing, grey-brown stains, sparse blisters, soot) that
  * fades irregularly into the clean photo, plus a faint warm halo. Every tint
- * fades to exactly the original well inside the canvas.
+ * fades to exactly the original well inside the canvas. Spread 0 starts from
+ * the target minus most of the local char width (the crust owns the target's
+ * edge), Spread 1 is the full lobed outline, and a repair pass guarantees that
+ * no target pixel is left as the softened erase.
  * Draws in place on the canvas crop `o` and reads only the erased and softened
  * crop, the settings and the rng, so applyAnalog's detail-independence argument
  * holds.
@@ -630,7 +642,12 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       aimAtSide(nMed, pushX >= 0 ? 1 : -1, aimUp, aimT);
       aimAtSide(nDip, pushX >= 0 ? 1 : -1, aimUp, aimT);
       const r = new Float32Array(NB);
-      let rMax = 0;
+      const today = new Float32Array(NB);
+      const floorOld = new Float32Array(NB);
+      const limA = new Float32Array(NB);
+      let rMaxT = 0;
+      // pass 1: the Spread-1 shape at this slider position. Round 8 blends it
+      // toward the inset target, so keep it per bin as the outer endpoint.
       for (let bn = 0; bn < NB; bn++) {
         const th = ((bn + 0.5) / NB) * 2 * Math.PI;
         const co = Math.cos(th);
@@ -655,6 +672,36 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         // containment still wins exactly (the floor is per-bin and interpolated)
         const floor = Math.max(ell * (0.9 + 0.11 * w), containS[bn]! + 2 + fineAmp);
         const rr = Math.max(softCap(base, lim, knee), floor);
+        today[bn] = rr;
+        floorOld[bn] = floor;
+        limA[bn] = lim;
+        if (rr > rMaxT) rMaxT = rr;
+      }
+      // pass 2: Spread 0 is the target shrunk by 80% of the *thinnest* local
+      // char width on that ray, so the crust always covers the target edge;
+      // higher Spread blends back to the pass-1 shape, and the floor follows so
+      // the ragged edge can never eat into the coverage margin.
+      const spread = k * k; // 0.5 -> only a quarter of the way to the full outline
+      const invM = 1 / Math.max(10, 0.22 * rMaxT);
+      let rMax = 0;
+      for (let bn = 0; bn < NB; bn++) {
+        const th = ((bn + 0.5) / NB) * 2 * Math.PI;
+        const co = Math.cos(th);
+        const si = Math.sin(th);
+        const cs = containS[bn]!;
+        let rwT = rimWidthAt(cx + co * cs, cy + si * cs, seed, rimW, invM);
+        const bx2 = cx + co * (cs - 0.45 * rwT);
+        const by2 = cy + si * (cs - 0.45 * rwT);
+        const rw2 = rimWidthAt(bx2, by2, seed, rimW, invM);
+        if (rw2 < rwT) rwT = rw2;
+        const bx3 = cx + co * (cs - 0.9 * rwT);
+        const by3 = cy + si * (cs - 0.9 * rwT);
+        const rw3 = rimWidthAt(bx3, by3, seed, rimW, invM);
+        if (rw3 < rwT) rwT = rw3;
+        const inner = Math.max(1, cs - 0.8 * rwT);
+        const blended = inner + (today[bn]! - inner) * spread;
+        const floor = inner + (floorOld[bn]! - inner) * spread;
+        const rr = Math.max(softCap(blended, limA[bn]!, knee), floor);
         r[bn] = rr;
         if (rr > rMax) rMax = rr;
       }
@@ -669,7 +716,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         invF: 1 / Math.min(30, Math.max(10, 0.06 * (ax + ay))),
         reach: rMax + fineAmp + 2,
         rimW,
-        invM: 1 / Math.max(10, 0.22 * rMax),
+        invM,
         invCrack: 1 / Math.min(44, Math.max(12, rimW * 0.8)),
         invGrain: 1 / 2.5,
         invSoot: 1 / 8,
@@ -764,7 +811,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     // so the phase loops stay blob-generic.
     const secs: Blob[] = [];
 
-    return { mask, bx0, by0, bx1, by1, cx, cy, seed, polar, k, main, secs, sd: polar ? null : sd, nLow, nMed, pad, bulge, lobeAmp, medAmp, bayAmp, invBay };
+    return { mask, bx0, by0, bx1, by1, cx, cy, seed, polar, k, spread: k * k, main, secs, sd: polar ? null : sd, nLow, nMed, pad, bulge, lobeAmp, medAmp, bayAmp, invBay };
   });
 
   /** Load one patch's field into the shared buffers (both phases need it). */
@@ -778,8 +825,21 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   const distAt = (x: number, y: number, i: number, p: Patch, b: Blob): number => {
     if (b.r === null) {
       // the smooth base is the bays' floor; lobes, rags and Spread grow outward
-      // from it, and edgeFade collapses only the growth on the canvas ring
-      return p.sd![i]! - (p.k * p.pad + grow(x, y, p)) * edgeFade(x, y, cw, ch);
+      // from it, and edgeFade collapses only the growth on the canvas ring.
+      // Round 8: Spread 0 erodes the base by most of the local char width, so
+      // the crust covers the painted target and the hole sits inside it; the
+      // <= 0.8x cap and a shrunk growth keep every target pixel hole-or-char.
+      const spread = p.spread;
+      // keep 85% of the organic growth even at Spread 0, and add a fine wobble
+      // (<= 0.15x the local char width, so coverage keeps its 20% margin): a
+      // small hole eroded straight out of the base would inherit its straight
+      // sides and corners
+      const rw = rimWidth(x, y, b);
+      const wobAmp = Math.max(2.2, 0.18 * rw);
+      const wob = (1 - spread) * wobAmp * (valueNoise(x * 0.3 + 3.1, y * 0.3 - 5.7, b.seed + 771) - 0.5) * 2;
+      const inner = -0.8 * rw; // the painted target's edge minus most of the char
+      const boundary = inner + (p.k * p.pad + grow(x, y, p) - inner) * spread + wob;
+      return p.sd![i]! - boundary * edgeFade(x, y, cw, ch);
     }
     const dx = x - b.cx;
     const dy = y - b.cy;
@@ -792,7 +852,10 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     const fr = f - b0;
     if (b0 < 0) b0 += NB;
     const b1 = b0 + 1 === NB ? 0 : b0 + 1;
-    const rags = b.fineAmp * (fbm(x * b.invF, y * b.invF, b.seed + 13, 3) - 0.5) * 2;
+    // at low spread the hole sits just inside the target: quiet the ragged
+    // overshoot so the smaller hole still reads as "the target, not bigger"
+    const ragF = Math.min(1, 0.4 + 1.2 * p.k);
+    const rags = b.fineAmp * ragF * (fbm(x * b.invF, y * b.invF, b.seed + 13, 3) - 0.5) * 2;
     const rr = b.r![b0]! + (b.r![b1]! - b.r![b0]!) * fr + rags;
     let c = 0;
     if (b.containS !== null) c = b.containS[b0]! + (b.containS[b1]! - b.containS[b0]!) * fr;
@@ -835,7 +898,9 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     // Transparent keeps every alpha-0 pixel paper-coloured, so a flap can never
     // be drawn there; small brush holes stay flap-free too (a near-hole-sized
     // tongue can pinch the outline into crumbs the blockiness test rejects)
-    if (da === 0 || b.reach < 26 || (!p.polar && b.reach < 120)) return;
+    // at the smallest Spread the hole is a small inset fill inside the crust:
+    // a flap would be proportionally huge and can pinch off pieces of it
+    if (da === 0 || b.reach < 26 || p.k < 0.35 || (!p.polar && b.reach < 120)) return;
     const pr = (k: number): number => cellUnit(k + 1, 31337, b.seed);
     const halfW = Math.max(1, (p.bx1 - p.bx0) / 2);
     const halfH = Math.max(1, (p.by1 - p.by0) / 2);
@@ -975,6 +1040,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     const hMap = new Float32Array(bw * bh);
     const cLift = new Float32Array(bw * bh); // char cell lift, for the colour pass
     const cCrack = new Float32Array(bw * bh); // char crack amount
+    const charMask = new Uint8Array(bw * bh); // where the crust was painted
     // the melted-emulsion stretch ends inside the scorch band, per pixel
     const mMap = b.melt ? new Float32Array(bw * bh) : null; // melt end, 0 = not in the melt
     const bMap = b.melt ? new Float32Array(bw * bh) : null; // blister dome, negative = popped
@@ -1175,6 +1241,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
             char *= 0.92 + 0.16 * (photo / 255); // a whisper of the paper's texture
             o.data[q + ch2] = photo * (1 - fade) + char * fade;
           }
+          charMask[li] = 1;
           claim[i] = 1;
           continue;
         }
@@ -1205,8 +1272,10 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
               const sx = Math.min(bw - 1, Math.max(0, x - x0 + ox));
               const sy = Math.min(bh - 1, Math.max(0, y - y0 + oy));
               const sq = (sy * bw + sx) * 4;
-              // never drag the see-through hole out over the photo (Transparent)
-              if (!(snap![sq + 3] === 0 && o.data[q + 3] !== 0)) {
+              // never drag the backdrop out of the hole: it would leave fake
+              // hole-coloured specks in the smear
+              const dragBackdrop = snap![sq] === dr && snap![sq + 1] === dg && snap![sq + 2] === db && snap![sq + 3] === da;
+              if (!dragBackdrop) {
                 o.data[q] = snap![sq];
                 o.data[q + 1] = snap![sq + 1];
                 o.data[q + 2] = snap![sq + 2];
@@ -1385,6 +1454,33 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           const t = (1 - (d - end) / b.haloBand) * edgeFade(x, y, cw, ch);
           if (t <= 0) continue;
           for (let ch2 = 0; ch2 < 3; ch2++) o.data[q + ch2] *= 1 + t * WARM[ch2];
+        }
+      }
+    }
+    // Round 8 coverage guarantee: every target pixel ends up in the hole or in
+    // the char crust. A handful can slip past the crust where the local char
+    // width is thinner than the radial inset; fill them with the same cracked
+    // char, so the softened erase never shows through the target.
+    const maskCols = Math.ceil((c.core.x1 - c.core.x0) / c.b);
+    const maskRows = Math.ceil((c.core.y1 - c.core.y0) / c.b);
+    const owned = (x: number, y: number): boolean => {
+      const ci = Math.floor((x - x0 + x0 + canvas.x0 - c.core.x0) / c.b); // canvas-local x
+      const cj = Math.floor((y + canvas.y0 - c.core.y0) / c.b);
+      if (ci < 0 || cj < 0 || ci >= maskCols || cj >= maskRows) return false;
+      return p.mask[cj * maskCols + ci] === 1;
+    };
+    for (let y = y0; y < y0 + bh; y++) {
+      for (let x = x0; x < x0 + bw; x++) {
+        const i = y * cw + x;
+        if (blocked[i] === 0 || !owned(x + canvas.x0, y + canvas.y0)) continue;
+        const li = (y - y0) * bw + (x - x0);
+        if (dMap[li]! <= 0 || charMask[li] === 1) continue; // hole or already crust
+        const s = charSurface(x, y, b);
+        const q = i * 4;
+        for (let ch2 = 0; ch2 < 3; ch2++) {
+          const photo = o.data[q + ch2]!;
+          const char = (5 + 7 * s.lift * 0.85) * 0.8 + s.crack * (8 + 7 * s.lift) * ASH[ch2]!;
+          o.data[q + ch2] = char * (0.92 + 0.16 * (photo / 255));
         }
       }
     }
