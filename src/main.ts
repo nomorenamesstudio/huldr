@@ -250,7 +250,11 @@ const look = mountLook(editor, state.settings, {
       const visibleH = editor.getBoundingClientRect().bottom - look.el.offsetHeight - stage.getBoundingClientRect().top;
       view.reveal(box, Math.min(stage.clientHeight, visibleH));
     }
-    if (!open) view.unreveal(); // back to where you were, unless you moved the view meanwhile
+    if (!open) {
+      // iOS Safari may have scrolled the page to the sheet's focused control
+      if (document.scrollingElement && document.scrollingElement.scrollTop) document.scrollingElement.scrollTop = 0;
+      view.unreveal(); // back to where you were, unless you moved the view meanwhile
+    }
   },
 });
 

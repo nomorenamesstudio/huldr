@@ -199,10 +199,13 @@ export class View {
     let s = this.z * this.sc;
     const a = this.toScreen(box.x, box.y);
     if (a.x >= m && a.y >= m && a.x + box.w * s <= hw - m && a.y + box.h * s <= visibleH - m) return;
+    // saved before anything changes, as the image point at the view's centre: iOS
+    // Safari resizes the view while the sheet is open, so absolute px would drift
+    const c = { x: (hw / 2 - this.tx) / s, y: (this.host.clientHeight / 2 - this.ty) / s };
+    const before = { z: this.z, cx: c.x, cy: c.y, fitted: this.fitted };
     const fit = Math.min((hw - 2 * m) / box.w, (visibleH - 2 * m) / box.h);
     if (s > fit) this.z = Math.max(0.02, fit / this.sc);
     s = this.z * this.sc;
-    const before = { z: this.z, tx: this.tx, ty: this.ty, fitted: this.fitted };
     this.fitted = false;
     this.tx = hw / 2 - (box.x + box.w / 2) * s;
     this.ty = visibleH / 2 - (box.y + box.h / 2) * s;
@@ -216,12 +219,15 @@ export class View {
     const r = this.revealed;
     this.revealed = null;
     if (!r) return;
-    if (r.before.fitted) return this.fit();
-    Object.assign(this, { z: r.before.z, tx: r.before.tx, ty: r.before.ty });
+    if (r.before.fitted) return this.fit(); // fitted again, so later resizes keep refitting
+    const s = r.before.z * this.sc;
+    this.z = r.before.z;
+    this.tx = this.host.clientWidth / 2 - r.before.cx * s;
+    this.ty = this.host.clientHeight / 2 - r.before.cy * s;
     this.apply();
     this.onViewChange();
   }
-  private revealed: { before: { z: number; tx: number; ty: number; fitted: boolean } } | null = null;
+  private revealed: { before: { z: number; cx: number; cy: number; fitted: boolean } } | null = null;
 
   private apply(): void {
     this.wrap.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.z})`;
