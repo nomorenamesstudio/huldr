@@ -211,22 +211,22 @@ export class View {
     this.fitted = false;
     this.tx = hw / 2 - (box.x + box.w / 2) * s;
     this.ty = visibleH / 2 - (box.y + box.h / 2) * s;
-    this.revealed = { before, after: { z: this.z, tx: this.tx, ty: this.ty } };
+    this.revealed = { before };
     this.apply();
     this.onViewChange();
   }
 
-  /** Undo the last reveal, unless the view was moved or zoomed since. */
+  /** Undo the last reveal, unless you zoomed or panned since (those clear it). */
   unreveal(): void {
     const r = this.revealed;
     this.revealed = null;
-    if (!r || r.after.z !== this.z || r.after.tx !== this.tx || r.after.ty !== this.ty) return;
+    if (!r) return;
     if (r.before.fitted) return this.fit();
     Object.assign(this, { z: r.before.z, tx: r.before.tx, ty: r.before.ty });
     this.apply();
     this.onViewChange();
   }
-  private revealed: { before: { z: number; tx: number; ty: number; fitted: boolean }; after: { z: number; tx: number; ty: number } } | null = null;
+  private revealed: { before: { z: number; tx: number; ty: number; fitted: boolean } } | null = null;
 
   private apply(): void {
     this.wrap.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.z})`;
@@ -239,6 +239,7 @@ export class View {
 
   private zoomAt(px: number, py: number, factor: number): void {
     this.fitted = false;
+    this.revealed = null; // you moved the view yourself: closing Look leaves it
     const nz = Math.min(64, Math.max(0.02, this.z * factor));
     const k = nz / this.z;
     this.tx = px - (px - this.tx) * k;
@@ -253,6 +254,7 @@ export class View {
     const notch = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
     if (!e.ctrlKey && !notch) {
       this.fitted = false;
+      this.revealed = null; // you moved the view yourself: closing Look leaves it
       this.tx -= e.deltaX;
       this.ty -= e.deltaY;
     } else {
@@ -297,6 +299,7 @@ export class View {
   private onMove = (e: PointerEvent): void => {
     if (this.pan) {
       this.fitted = false;
+      this.revealed = null; // you moved the view yourself: closing Look leaves it
       this.tx += e.clientX - this.pan.x;
       this.ty += e.clientY - this.pan.y;
       this.pan = { x: e.clientX, y: e.clientY };
@@ -311,6 +314,7 @@ export class View {
     if (!p) return;
     if (this.pinchDist > 0 && p.dist > 0) this.zoomAt(p.mid.x, p.mid.y, p.dist / this.pinchDist);
     this.fitted = false;
+    this.revealed = null; // you moved the view yourself: closing Look leaves it
     this.tx += p.mid.x - this.pinchMid.x;
     this.ty += p.mid.y - this.pinchMid.y;
     this.pinchDist = p.dist;
