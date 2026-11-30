@@ -4,7 +4,16 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
-- Fix (2026-11-30): on iPhone, huldr added to the home screen fills the whole screen; the tool dock no longer floats above a blank band at the bottom.
+## 0.1.3 (2026-11-30)
+
+- Fix: on iPhone, huldr added to the home screen fills the whole screen; the tool dock no longer floats above a blank band at the bottom.
+
+<details>
+<summary>Development log for 0.1.3</summary>
+
+- 2026-11-30 Fix: home-screen apps on iOS use 100vh instead of 100dvh, which iOS reports short by the status bar (WebKit bug 301994).
+
+</details>
 
 ## 0.1.2 (2026-11-30)
 
