@@ -243,8 +243,8 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     for (const r of regions()) {
       const selected = r.id === selId;
       if (r.kind === 'brush') {
-        // painted areas only show while painting or erasing, or when selected (owner request)
-        if (isBrushTool() || selected || liveLevel(r) > 0) fillBlocks(ctx, r, selected, liveLevel(r));
+        // painted areas only show during the stroke's glow, or while erasing (owner request)
+        if (hooks.tool() === 'erase' || liveLevel(r) > 0) fillBlocks(ctx, r, selected, liveLevel(r));
         continue;
       }
       strokeBox(ctx, { x: r.x, y: r.y, w: r.w, h: r.h }, selected);

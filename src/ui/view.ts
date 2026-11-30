@@ -197,6 +197,7 @@ export class View {
    * Leaves the view alone when the box is already in sight.
    */
   reveal(box: { x: number; y: number; w: number; h: number }, visibleH: number): void {
+    this.revealed = null; // a reveal that moves nothing has nothing to undo
     const hw = this.host.clientWidth;
     const m = 16;
     if (!this.bitmap || box.w <= 0 || box.h <= 0 || visibleH <= 2 * m) return;
@@ -206,12 +207,26 @@ export class View {
     const fit = Math.min((hw - 2 * m) / box.w, (visibleH - 2 * m) / box.h);
     if (s > fit) this.z = Math.max(0.02, fit / this.sc);
     s = this.z * this.sc;
+    const before = { z: this.z, tx: this.tx, ty: this.ty, fitted: this.fitted };
     this.fitted = false;
     this.tx = hw / 2 - (box.x + box.w / 2) * s;
     this.ty = visibleH / 2 - (box.y + box.h / 2) * s;
+    this.revealed = { before, after: { z: this.z, tx: this.tx, ty: this.ty } };
     this.apply();
     this.onViewChange();
   }
+
+  /** Undo the last reveal, unless the view was moved or zoomed since. */
+  unreveal(): void {
+    const r = this.revealed;
+    this.revealed = null;
+    if (!r || r.after.z !== this.z || r.after.tx !== this.tx || r.after.ty !== this.ty) return;
+    if (r.before.fitted) return this.fit();
+    Object.assign(this, { z: r.before.z, tx: r.before.tx, ty: r.before.ty });
+    this.apply();
+    this.onViewChange();
+  }
+  private revealed: { before: { z: number; tx: number; ty: number; fitted: boolean }; after: { z: number; tx: number; ty: number } } | null = null;
 
   private apply(): void {
     this.wrap.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.z})`;

@@ -181,6 +181,7 @@ const look = mountLook(editor, state.settings, {
       const visibleH = editor.getBoundingClientRect().bottom - look.el.offsetHeight - stage.getBoundingClientRect().top;
       view.reveal(box, Math.min(stage.clientHeight, visibleH));
     }
+    if (!open) view.unreveal(); // back to where you were, unless you moved the view meanwhile
   },
 });
 
