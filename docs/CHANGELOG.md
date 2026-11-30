@@ -4,6 +4,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-11-30 Feature: Undo and Redo for every edit (boxes, painting, Find eyes, Look), with buttons by the photo and ⌘/Ctrl+Z.
 - 2026-11-30 Change: Tear looks like a real torn print (textured surface under the hole, uneven paper core, curled emulsion edge, fibres), and Roughness now goes from a clean rip to a violent one.
 - Fix (2026-11-30): on iPhone, huldr added to the home screen fills the whole screen; the tool dock no longer floats above a blank band at the bottom.
 - 2026-11-30 Feature: shared shading and stroke helpers for the analog styles.

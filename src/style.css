@@ -259,6 +259,17 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .zoom [data-z='in'] { order: 1; }
 .zoom [data-z='fit'] { order: 3; }
 
+/* undo / redo (mirrors the zoom stack, on the photo's top-left) */
+.undo {
+  position: absolute; z-index: 4; left: max(12px, env(safe-area-inset-left)); top: 12px;
+  display: flex; flex-direction: column; border-radius: var(--r-m); overflow: hidden;
+  background: var(--slate-glass); backdrop-filter: blur(10px);
+}
+.undo button { width: 40px; height: 40px; display: grid; place-items: center; }
+.undo button:hover { background: var(--rule); }
+.undo > * + * { border-top: 1px solid var(--rule); }
+.undo button[aria-disabled='true'] { opacity: 0.35; pointer-events: none; }
+
 /* dock + options drawer */
 .dock {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;

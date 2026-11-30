@@ -9,6 +9,7 @@ import { mountBoxBar } from './ui/boxbar.ts';
 import { assignEffects } from './ui/effects.ts';
 import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
 import { ICON } from './ui/icons.ts';
+import { copyRegions, createHistory, snapshot, type Snapshot } from './ui/history.ts';
 import { mountLook } from './ui/look.ts';
 import { mountSave } from './ui/save.ts';
 import { latestWins } from './ui/serial.ts';
@@ -114,6 +115,66 @@ const boxbar = mountBoxBar(stage, {
 });
 const zoom = mountZoom(stage, view);
 
+/* ---------- undo / redo ---------- */
+
+const history = createHistory<Snapshot>(50);
+function pushHistory(): void {
+  history.push(snapshot(state, defaultEffect));
+  syncUndoButtons();
+}
+
+// floating stack on the photo's top-left, mirroring the zoom stack (zoom.ts)
+const undoEl = document.createElement('div');
+undoEl.className = 'undo';
+undoEl.setAttribute('role', 'group');
+undoEl.setAttribute('aria-label', 'Undo and redo');
+undoEl.innerHTML = `<button type="button" data-u="undo" aria-label="Undo">${ICON.undo}</button><button type="button" data-u="redo" aria-label="Redo">${ICON.redo}</button>`;
+undoEl.addEventListener('pointerdown', (e) => e.stopPropagation()); // taps must not reach the photo's tool handlers
+stage.append(undoEl);
+const undoBtn = undoEl.querySelector<HTMLButtonElement>('[data-u=undo]')!;
+const redoBtn = undoEl.querySelector<HTMLButtonElement>('[data-u=redo]')!;
+function syncUndoButtons(): void {
+  undoBtn.setAttribute('aria-disabled', String(!history.canUndo()));
+  redoBtn.setAttribute('aria-disabled', String(!history.canRedo()));
+}
+
+// a held pointer is a drag, stroke or slider mid-flight; undo/redo wait for it to end
+const activePointers = new Set<number>();
+window.addEventListener('pointerdown', (e) => activePointers.add(e.pointerId), true);
+for (const t of ['pointerup', 'pointercancel'] as const) window.addEventListener(t, (e) => activePointers.delete(e.pointerId), true);
+window.addEventListener('blur', () => activePointers.clear()); // a pointer lost outside the window must not wedge undo
+
+function restore(s: Snapshot): void {
+  state.regions = copyRegions(s.regions); // fresh copies: later edits must not reach into the stored step
+  Object.assign(state.settings, s.settings); // in place: Look holds this object
+  state.settings.analog = { ...s.settings.analog ?? ANALOG_DEFAULTS };
+  state.nextId = s.nextId;
+  state.selected = s.selected;
+  defaultEffect = s.defaultEffect;
+  look.sync(s.defaultEffect);
+  tools.draw(); // redraws the overlay; the box bar follows via drawn()
+  requestRender(true);
+  save.refresh(); // an open Save sheet re-prepares so it never holds stale bytes
+}
+
+function undo(): void {
+  if (activePointers.size) return;
+  const s = history.undo();
+  if (!s) return;
+  restore(s);
+  syncUndoButtons();
+}
+function redo(): void {
+  if (activePointers.size) return;
+  const s = history.redo();
+  if (!s) return;
+  restore(s);
+  syncUndoButtons();
+}
+undoBtn.addEventListener('click', undo);
+redoBtn.addEventListener('click', redo);
+syncUndoButtons();
+
 const tools = mountTools(view, {
   regions: () => state.regions,
   selected: () => state.selected,
@@ -126,7 +187,10 @@ const tools = mountTools(view, {
   tool: () => state.tool,
   changed: (final) => {
     requestRender(final);
-    if (final) save.refresh(); // an open Save sheet re-prepares so it never holds stale bytes
+    if (final) {
+      pushHistory(); // one undo step per finished edit
+      save.refresh(); // an open Save sheet re-prepares so it never holds stale bytes
+    }
   },
   defaultEffect: () => defaultEffect,
   drawn: syncBoxBar,
@@ -157,7 +221,10 @@ const dock = mountDock(editor, {
 });
 
 const look = mountLook(editor, state.settings, {
-  onChange: (final) => requestRender(final),
+  onChange: (final) => {
+    requestRender(final);
+    if (final) pushHistory();
+  },
   onTechnique: (t) => {
     if (t === 'analog') assignEffects(state.regions, defaultEffect); // every box keeps/gets an effect before Analog draws
     syncBoxBar();
@@ -167,10 +234,12 @@ const look = mountLook(editor, state.settings, {
     for (const r of state.regions) r.analog = e; // one effect for the whole photo
     requestRender(true);
     syncBoxBar();
+    pushHistory(); // the effect seg reports here, not through onChange
   },
   onShuffleAll: () => {
     for (const r of state.regions) delete r.seed; // "all" means the re-rolled boxes too
     requestRender(true);
+    pushHistory(); // the new settings.seed is part of this step's snapshot
   },
   onOpenChange: (open) => {
     editor.classList.toggle('look-open', open);
@@ -354,6 +423,8 @@ async function openFile(file: File, seq: number): Promise<void> {
   if (desktop.matches && !look.isOpen()) look.open();
   setTool('box');
   requestRender(true);
+  history.reset(snapshot(state, defaultEffect)); // a new photo starts with an empty history
+  syncUndoButtons();
   if (detectOk === null) {
     dock.setEyesAvailable(null);
     detectAvailable().then(
@@ -399,13 +470,16 @@ const detect = latestWins(async ({ o, replace }: { o: EyesOptions; replace: bool
     }
     if (seq !== loadSeq) return;
     const found = scaleBoxes(boxes, W / bw, W, H).filter((b) => b.w > 0 && b.h > 0);
+    const before = state.regions.length;
     if (replace || found.length) state.regions = state.regions.filter((r) => !(r.kind === 'rect' && r.auto));
+    const mutated = found.length > 0 || state.regions.length !== before; // "no faces" that removed nothing is no edit
     if (state.selected !== null && !state.regions.some((r) => r.id === state.selected)) state.selected = null;
     if (found.length === 0) {
       showToast('No faces found. Draw a box instead.');
       setTool('box');
     }
     for (const b of found) state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, auto: true, analog: defaultEffect });
+    if (mutated) pushHistory(); // the whole batch is one undo step
     requestRender(true);
     save.refresh();
     tools.draw();
@@ -482,4 +556,12 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') compare(false);
+});
+// Undo / redo: ⌘/Ctrl+Z, Shift+⌘/Ctrl+Z, ⌘/Ctrl+Y — never while typing (tools.ts's rule)
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || typing(e.target) || editor.hidden) return;
+  const k = e.key.toLowerCase();
+  if (k !== 'z' && k !== 'y') return;
+  e.preventDefault();
+  (k === 'y' || e.shiftKey ? redo : undo)();
 });

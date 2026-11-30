@@ -56,7 +56,7 @@ function valueText(key: NumericSettingKey, v: number): string {
   return String(v);
 }
 
-export type Look = { setImage(W: number, H: number): void; reset(): void; open(): void; close(): void; toggle(): void; isOpen(): boolean; el: HTMLElement };
+export type Look = { setImage(W: number, H: number): void; reset(): void; open(): void; close(): void; toggle(): void; isOpen(): boolean; sync(effect: AnalogEffect): void; el: HTMLElement };
 
 /**
  * The Look controls: a bottom sheet on phones, a floating panel on computers
@@ -181,6 +181,19 @@ export function mountLook(
     if (W > 0) s.scale = blockScale(W, H, blockSize);
     block.set(blockSize);
   }
+  /** Nearest size for a restored scale; an undo round-trips exactly because the seg only ever writes these four. */
+  function sizeFromScale(sc: number): BlockSize {
+    let best: BlockSize = 'm';
+    let d = Infinity;
+    for (const sz of ['s', 'm', 'l', 'xl'] as BlockSize[]) {
+      const dd = Math.abs(blockScale(W, H, sz) - sc);
+      if (dd < d) {
+        d = dd;
+        best = sz;
+      }
+    }
+    return best;
+  }
   syncBlock();
   glitchRows.push(block.r);
 
@@ -272,6 +285,13 @@ export function mountLook(
       resetLook(s); // fresh ANALOG_DEFAULTS copy, technique 'glitch', never a shared object
       blockSize = 'm';
       effect = 'burn';
+      syncBlock();
+      for (const f of syncers) f();
+    },
+    sync(e) {
+      // undo/redo put `s` back; every control follows, the block size from s.scale
+      effect = e;
+      blockSize = sizeFromScale(s.scale);
       syncBlock();
       for (const f of syncers) f();
     },
