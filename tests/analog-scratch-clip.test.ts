@@ -158,3 +158,24 @@ describe('scratch clip: per-patch hatching', () => {
         });
       }
 });
+
+describe('painted shapes: no photo windows inside (owner phone test)', () => {
+  it('strokes cross the unpainted blocks inside an L-shaped painted area', () => {
+    const w = 640, h = 480, cols = w / MCU, rows = h / MCU;
+    const src = createImg(w, h);
+    for (let i = 0; i < w * h; i++) src.data.fill(90, i * 4, i * 4 + 3);
+    const blocks = new Uint8Array(cols * rows);
+    // an L: a bar along the top, a leg down the left; the bottom-right of its bbox is unpainted
+    for (let c = 10; c < 30; c++) for (let r = 10; r < 13; r++) blocks[r * cols + c] = 1;
+    for (let c = 10; c < 13; c++) for (let r = 13; r < 20; r++) blocks[r * cols + c] = 1;
+    const R: BrushRegion = { id: 1, kind: 'brush', blocks, cols, rows, analog: 'scratch' };
+    const out = renderAll(src, [R], { ...DEFAULTS, technique: 'analog', seed: 4 }).image;
+    let n = 0, touched = 0;
+    for (let y = 13 * MCU; y < 20 * MCU; y++)
+      for (let x = 13 * MCU; x < 30 * MCU; x++) {
+        n++;
+        if (out.data[(y * w + x) * 4] !== 90) touched++;
+      }
+    expect(touched / n).toBeGreaterThan(0.3);
+  });
+});
