@@ -79,7 +79,7 @@ const BOW_BASE = 2;
 const BOW_SPAN = 3;
 /** medium raggedness on top of the runs, px. */
 const JAG_BASE = 1.4;
-const JAG_SPAN = 2;
+const JAG_SPAN = 3;
 /** how far a near-edge patch's outline is grown to run off the image border, px. */
 const EDGE_GROW = 28;
 
@@ -188,7 +188,7 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
   // the level set, and its distance outwards (the outline itself)
   const dout = bfsDist(seed, cw, ch).d;
   const lev = new Uint8Array(cw * ch);
-  const toothAmp = TOOTH + 1.4 * tearRough;
+  const toothAmp = TOOTH + 4.2 * tearRough;
   const jagAmp = JAG_BASE + JAG_SPAN * tearRough;
   for (let i = 0; i < cw * ch; i++) {
     const x = i % cw;
@@ -226,7 +226,7 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
         const t = st / steps;
         const mid = Math.sin(Math.PI * t);
         const jag = (valueNoise(arc * 0.04, 5.5 + k, nseed ^ 0x4d4d) - 0.5) * 2 * (JAG_BASE + JAG_SPAN * tearRough) * mid;
-        const tooth = (valueNoise(arc / 4.5, 1.7, nseed ^ 0x1f1f) - 0.5) * 2 * (TOOTH + 1.5 * tearRough);
+        const tooth = (valueNoise(arc / 4.5, 1.7, nseed ^ 0x1f1f) - 0.5) * 2 * (TOOTH + 5 * tearRough);
         // outward only: a run may bulge past the level set, never cut into it
         const d = Math.max(0, bow * mid + jag + tooth);
         poly.push([a[0] + ex * t + nx * d, a[1] + ey * t + ny * d]);
