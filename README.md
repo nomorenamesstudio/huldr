@@ -44,7 +44,7 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/images/start-phone.jpg" alt="The start screen on a phone: Choose a photo and three example photos"></td>
+    <td width="33%"><img src="docs/images/start-phone.jpg" alt="The centred start screen on a phone: Choose a photo, three example photos and the footer"></td>
     <td width="33%"><img src="docs/images/editor-phone.jpg" alt="A couple on a phone screen, both faces covered by the glitch after Find eyes"></td>
     <td width="33%"><img src="docs/images/look-phone.jpg" alt="The see-through Look sheet on a phone, with the glitched photo visible behind it"></td>
   </tr>
