@@ -12,8 +12,9 @@ import { tear } from './tear.ts';
 
 /** Canvas padding share of the core's long side, per effect: burn needs room
  *  for its lobed hole, char rim, scorch band and halo, tear for its outline,
- *  paper strip and shadow; scratch keeps the plan's 0.35. */
-const PAD: Record<AnalogEffect, number> = { burn: 0.6, tear: 0.6, scratch: 0.35 };
+ *  paper strip and shadow; scratch 0.6 so stroke overshoot ends tapered and
+ *  scattered inside the clip margin, never at the canvas border. */
+const PAD: Record<AnalogEffect, number> = { burn: 0.6, tear: 0.6, scratch: 0.6 };
 
 /** The analog canvas: the core padded on every side by the effect's share of
  *  the core's long side, clamped to the image. Rounded up to the block grid —
@@ -63,7 +64,7 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
       tear(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng, { W: out.width, H: out.height });
       break;
     case 'scratch':
-      scratch(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng);
+      scratch(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng, { W: out.width, H: out.height });
       break;
   }
 

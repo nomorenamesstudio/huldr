@@ -15,8 +15,13 @@
  * they cross). Letting the softened erase show in thin slivers between gouges:
  * stops at coverage ≥ 0.85 + 0.1·scratchViolence (cap 1.0) or 40 passes, then
  * guarantees the 0.85 floor with straight hatch passes at the smallest width.
- * Strokes may run past the core into canvas padding, clipped to the canvas.
- * Scratch-out hatches only painted blocks for brushes (no patch split). The
+ * Strokes may run past the core into canvas padding, but never reach a canvas
+ * side that is not an image border: every stroke (and hatch) is planned to end
+ * tapered and scattered inside a margin there, so no stroke is ever cut by
+ * the canvas rectangle (owner fix: the clip read as a visible box). On
+ * image-border sides strokes run off the photo. Brushes hatch per 8-connected
+ * patch (`patchesOf`: own bbox, directions, overshoot), so nothing fills the
+ * frame between far-apart patches (owner fix). The
  * backdrop setting does not apply to gouges (paper always shows); alpha 255.
  * Canvas-edge rule: anything added outside the damage fades smoothly to
  * exactly zero before the canvas border; the outermost 2 px ring outside the
@@ -30,6 +35,7 @@ import type { Rng } from '../rng.ts';
 import type { AnalogSettings, Core } from '../types.ts';
 import { shade } from './height.ts';
 import { fbm } from './noise.ts';
+import { patchesOf } from './patches.ts';
 import { rasterStroke, smooth, type StrokePt } from './stroke.ts';
 
 /** Printed paper under the emulsion; gouges reveal it. */
@@ -45,6 +51,10 @@ const SHADE_STRENGTH = 0.35;
 const W_SMALL = 2; // smallest stroke width; fallback hatch spacing
 const EDGE_RING = 2; // outermost 2 px canvas ring outside the core is never touched
 const FADE_PX = 4; // padding additions fade smoothly to zero over this many px before the canvas border
+const CLIP_BAND = 10; // unpainted band inside every canvas side that is not an image border
+// extra centre-line stay-in beyond the band: curve + noise drift past the trim line (~5 px),
+// chip scatter (~4), rounding (~1); see the inset comment in scratch() for the width term
+const CLIP_SLACK = 10;
 const MAX_PASSES = 40;
 const BASE_FLOOR = 0.85;
 const NOISE_AMP = 1.4; // jagged noise-displaced edges
@@ -61,41 +71,42 @@ const clamp255 = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : v);
 const clampRange = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const luma = (r: number, g: number, b: number): number => 0.299 * r + 0.587 * g + 0.114 * b;
 
-/** Hide-pixel mask in canvas-local coords + its bounding box. Rect: every core
- *  pixel; brush: painted blocks only (scratch hatches only painted blocks, no
- *  patch split). */
-function hideMaskOf(c: Core, canvas: Rect, cw: number, ch: number): { mask: Uint8Array; count: number; bbox: Rect } {
-  const mask = new Uint8Array(cw * ch);
+/** Per-patch hide mask in canvas-local coords + its bounding box. Rect: one
+ *  patch of every core pixel; brush: one per 8-connected painted-block patch
+ *  (`patchesOf`, row-major-first), because each patch is hatched on its own
+ *  bbox — the union frame between far-apart patches stays photo. */
+function patchMasksOf(c: Core, canvas: Rect, cw: number, ch: number): { mask: Uint8Array; count: number; bbox: Rect }[] {
   const kx0 = c.core.x0 - canvas.x0;
   const ky0 = c.core.y0 - canvas.y0;
-  const kx1 = c.core.x1 - canvas.x0;
-  const ky1 = c.core.y1 - canvas.y0;
+  const kw = c.core.x1 - c.core.x0;
+  const kh = c.core.y1 - c.core.y0;
   const B = c.b;
-  if (c.hide === null) {
-    fill(mask, cw, ch, kx0, ky0, kx1, ky1);
-  } else {
-    const cols = Math.ceil((kx1 - kx0) / B);
-    for (let j = 0; j * B < ky1 - ky0; j++) {
-      for (let i = 0; i * B < kx1 - kx0; i++) {
-        if (c.hide[j * cols + i] === 0) continue;
+  const cols = Math.ceil(kw / B);
+  const out: { mask: Uint8Array; count: number; bbox: Rect }[] = [];
+  for (const blocks of patchesOf(c)) {
+    const mask = new Uint8Array(cw * ch);
+    for (let j = 0; j * B < kh; j++) {
+      for (let i = 0; i * B < kw; i++) {
+        if (blocks[j * cols + i] === 0) continue;
         fill(mask, cw, ch, kx0 + i * B, ky0 + j * B, kx0 + (i + 1) * B, ky0 + (j + 1) * B);
       }
     }
-  }
-  let count = 0;
-  let minX = cw, minY = ch, maxX = -1, maxY = -1;
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
-      if (mask[y * cw + x] === 0) continue;
-      count++;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+    let count = 0;
+    let minX = cw, minY = ch, maxX = -1, maxY = -1;
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        if (mask[y * cw + x] === 0) continue;
+        count++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
     }
+    if (count === 0) continue; // a patch the canvas cannot reach
+    out.push({ mask, count, bbox: { x0: minX, y0: minY, x1: maxX + 1, y1: maxY + 1 } });
   }
-  const bbox: Rect = count === 0 ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0: minX, y0: minY, x1: maxX + 1, y1: maxY + 1 };
-  return { mask, count, bbox };
+  return out;
 }
 
 function fill(mask: Uint8Array, cw: number, ch: number, x0: number, y0: number, x1: number, y1: number): void {
@@ -114,7 +125,37 @@ function coverage(stroke: Uint8Array, hide: Uint8Array, hideCount: number): numb
   return n / hideCount;
 }
 
-/** Pick 2–3 dominant directions per box; consecutive ones differ by 25–70°. */
+/** Allowed centre-line rect in canvas-local coords: ±Infinity on canvas sides
+ *  that are image borders (strokes run off the photo there). */
+type Lim = { lox: number; hix: number; loy: number; hiy: number };
+
+/** Enter/exit parameters of the line p0 + t·(dx,dy) against `lim`; t0 > t1
+ *  means the line never touches the rect. */
+function spineSpan(p0x: number, p0y: number, dx: number, dy: number, lim: Lim): { t0: number; t1: number } {
+  let t0 = -Infinity;
+  let t1 = Infinity;
+  if (dx > 1e-9) {
+    t0 = Math.max(t0, (lim.lox - p0x) / dx);
+    t1 = Math.min(t1, (lim.hix - p0x) / dx);
+  } else if (dx < -1e-9) {
+    t0 = Math.max(t0, (lim.hix - p0x) / dx);
+    t1 = Math.min(t1, (lim.lox - p0x) / dx);
+  } else if (p0x < lim.lox || p0x > lim.hix) {
+    return { t0: Infinity, t1: -Infinity };
+  }
+  if (dy > 1e-9) {
+    t0 = Math.max(t0, (lim.loy - p0y) / dy);
+    t1 = Math.min(t1, (lim.hiy - p0y) / dy);
+  } else if (dy < -1e-9) {
+    t0 = Math.max(t0, (lim.hiy - p0y) / dy);
+    t1 = Math.min(t1, (lim.loy - p0y) / dy);
+  } else if (p0y < lim.loy || p0y > lim.hiy) {
+    return { t0: Infinity, t1: -Infinity };
+  }
+  return { t0, t1 };
+}
+
+/** Pick 2–3 dominant directions per patch; consecutive ones differ by 25–70°. */
 function pickDirections(rng: Rng): number[] {
   const num = 2 + rng.randrange(2); // 2 or 3
   const dirs: number[] = [];
@@ -129,16 +170,22 @@ function pickDirections(rng: Rng): number[] {
 
 /** One individual stroke: slightly curved, random length, random overshoot
  *  0–40% of stroke length on either end, noise-displaced, slight splay,
- *  occasional fork. Width set separately. */
-function makeStroke(rng: Rng, cx: number, cy: number, ang: number, halfSpan: number, L: number, baseWidth: number, noiseSeed: number): StrokePt[] {
+ *  occasional fork. Width set separately. Overshoot that would leave `lim` is
+ *  trimmed to a random share of `over` inside it, so the end keeps its normal
+ *  taper and the ends stay scattered instead of sharing the margin line. */
+function makeStroke(rng: Rng, cx: number, cy: number, ang: number, halfSpan: number, L: number, baseWidth: number, noiseSeed: number, lim: Lim): StrokePt[] | null {
   const dx = Math.cos(ang), dy = Math.sin(ang);
   const px = -dy, py = dx;
   const perpOff = (rng.random() * 2 - 1) * halfSpan; // random perpendicular offset
   // random length: 0.4..1.4 of span; overshoot random 0..OVERSHOOT·len on each end
   const len = L * (0.4 + rng.random());
   const over = OVERSHOOT * len;
-  const s0 = -len / 2 - rng.random() * over;
-  const s1 = len / 2 + rng.random() * over;
+  let s0 = -len / 2 - rng.random() * over;
+  let s1 = len / 2 + rng.random() * over;
+  const clip = spineSpan(cx + px * perpOff, cy + py * perpOff, dx, dy, lim);
+  if (s0 < clip.t0) s0 = clip.t0 + rng.random() * over;
+  if (s1 > clip.t1) s1 = clip.t1 - rng.random() * over;
+  if (s1 - s0 < Math.max(4, baseWidth)) return null; // misses the allowed rect, or a speck
   const steps = Math.max(2, Math.ceil((s1 - s0) / 2));
   const phase = rng.random() * Math.PI * 2;
   const curveFreq = 0.05 + rng.random() * 0.08;
@@ -193,8 +240,9 @@ function applyWidths(pts: StrokePt[], base: number, rng: Rng): void {
   }
 }
 
-/** Occasional fork: a short branch splaying off the end. */
-function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number): StrokePt[] | null {
+/** Occasional fork: a short branch splaying off the end. It may not leave the
+ *  allowed rect either; a fork that does not fit is dropped. */
+function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number, lim: Lim): StrokePt[] | null {
   if (pts.length < 3) return null;
   const fromEnd = rng.random() < 0.5;
   const root = fromEnd ? pts[pts.length - 1] : pts[0];
@@ -204,7 +252,9 @@ function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number)
   dx /= len; dy /= len;
   const ang = Math.atan2(dy, dx) + (rng.random() < 0.5 ? 1 : -1) * (0.4 + rng.random() * 0.6);
   const fx = Math.cos(ang), fy = Math.sin(ang);
-  const L = baseWidth * (1.5 + rng.random() * 2);
+  let L = baseWidth * (1.5 + rng.random() * 2);
+  L = Math.min(L, spineSpan(root.x, root.y, fx, fy, lim).t1);
+  if (L < baseWidth) return null;
   const forkPts: StrokePt[] = [
     { x: root.x, y: root.y, w: root.w },
     { x: root.x + fx * L * 0.5, y: root.y + fy * L * 0.5, w: Math.max(1, root.w * 0.5) },
@@ -228,6 +278,7 @@ function addPass(
   violence: number,
   ang: number,
   tmp: Uint8Array,
+  lim: Lim,
 ): void {
   const bw = Math.max(1, bbox.x1 - bbox.x0);
   const bh = Math.max(1, bbox.y1 - bbox.y0);
@@ -249,10 +300,11 @@ function addPass(
     const scx = cx + (rng.random() * 2 - 1) * (halfLen + overrun) * 0.5 + px * (rng.random() * 2 - 1) * halfPerp;
     const scy = cy + (rng.random() * 2 - 1) * (halfLen + overrun) * 0.5 + py * (rng.random() * 2 - 1) * halfPerp;
     const sang = ang + (rng.random() * 2 - 1) * 0.08; // slight angle jitter
-    const strokePts = makeStroke(rng, scx, scy, sang, halfPerp * 0.5, span, baseWidth, noiseSeed0 + s * 131);
+    const strokePts = makeStroke(rng, scx, scy, sang, halfPerp * 0.5, span, baseWidth, noiseSeed0 + s * 131, lim);
+    if (strokePts === null) continue;
     emit(strokePts, stroke, edge, cross, height, cw, ch, tmp);
     if (rng.random() < FORK_PROB) {
-      const fork = forkOf(strokePts, rng, baseWidth, noiseSeed0 + s * 131 + 7);
+      const fork = forkOf(strokePts, rng, baseWidth, noiseSeed0 + s * 131 + 7, lim);
       if (fork !== null) emit(fork, stroke, edge, cross, height, cw, ch, tmp);
     }
   }
@@ -330,7 +382,7 @@ function scatterChips(rng: Rng, stroke: Uint8Array, cross: Uint8Array, chip: Uin
   }
 }
 
-export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng): void {
+export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng, image: { W: number; H: number }): void {
   const cw = canvas.x1 - canvas.x0;
   const ch = canvas.y1 - canvas.y0;
   if (cw <= 0 || ch <= 0) return;
@@ -339,8 +391,22 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
   const baseWidth = 2 + 8 * clamp01(a.scratchWidth);
   const target = Math.min(1, BASE_FLOOR + 0.1 * violence);
 
-  const hide = hideMaskOf(c, canvas, cw, ch);
-  if (hide.count === 0) return;
+  // strokes never reach a canvas side that is not an image border (owner fix:
+  // strokes cut there showed a box); at an image border they run off the photo
+  const pad = Math.min(c.core.x0 - canvas.x0 || Infinity, canvas.x1 - c.core.x1 || Infinity, c.core.y0 - canvas.y0 || Infinity, canvas.y1 - c.core.y1 || Infinity);
+  // centre-lines stay the band + slack + the widest half stroke
+  // (1.2·baseWidth ≥ 1.125·baseWidth) inside such a side — capped at the pad
+  // so every hide pixel stays reachable and coverage cannot break.
+  const ins = Math.min(CLIP_BAND + CLIP_SLACK + 1.2 * baseWidth, pad);
+  const lim: Lim = {
+    lox: canvas.x0 === 0 ? -Infinity : ins,
+    hix: canvas.x1 === image.W ? Infinity : cw - ins,
+    loy: canvas.y0 === 0 ? -Infinity : ins,
+    hiy: canvas.y1 === image.H ? Infinity : ch - ins,
+  };
+
+  const patches = patchMasksOf(c, canvas, cw, ch);
+  if (patches.length === 0) return;
 
   const n = cw * ch;
   const stroke = new Uint8Array(n);
@@ -350,24 +416,32 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
   const height = new Float32Array(n);
   const tmp = new Uint8Array(n); // reused per-stroke raster scratch
 
-  const dirs = pickDirections(rng); // 2–3 crossing dominant directions per box
+  // each 8-connected patch gets its own bbox, directions and overshoot, so
+  // far-apart patches never hatch the frame between them (owner fix)
+  for (const p of patches) {
+    const dirs = pickDirections(rng); // 2–3 crossing dominant directions per patch
 
-  // frantic passes until coverage target or 40 passes; each pass picks one direction
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const ang = dirs[rng.randrange(dirs.length)]!;
-    addPass(rng, stroke, edge, cross, height, hide.bbox, cw, ch, baseWidth, violence, ang, tmp);
-    if (coverage(stroke, hide.mask, hide.count) >= target) break;
-  }
-
-  // guarantee the 0.85 floor: straight hatch passes at the smallest width
-  if (coverage(stroke, hide.mask, hide.count) < BASE_FLOOR) {
-    const { x0, y0, x1, y1 } = hide.bbox;
-    const ov = 12;
-    for (let y = y0 - ov; y <= y1 + ov && coverage(stroke, hide.mask, hide.count) < BASE_FLOOR; y += W_SMALL) {
-      addHatch(stroke, height, cw, ch, x0 - ov, y, x1 + ov, y, W_SMALL);
+    // frantic passes until coverage target or 40 passes; each pass picks one direction
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      const ang = dirs[rng.randrange(dirs.length)]!;
+      addPass(rng, stroke, edge, cross, height, p.bbox, cw, ch, baseWidth, violence, ang, tmp, lim);
+      if (coverage(stroke, p.mask, p.count) >= target) break;
     }
-    for (let x = x0 - ov; x <= x1 + ov && coverage(stroke, hide.mask, hide.count) < BASE_FLOOR; x += W_SMALL) {
-      addHatch(stroke, height, cw, ch, x, y0 - ov, x, y1 + ov, W_SMALL);
+
+    // guarantee the 0.85 floor: straight hatch passes at the smallest width
+    if (coverage(stroke, p.mask, p.count) < BASE_FLOOR) {
+      const { x0, y0, x1, y1 } = p.bbox;
+      const ov = 12;
+      const hx0 = Math.max(x0 - ov, lim.lox);
+      const hx1 = Math.min(x1 + ov, lim.hix);
+      const hy0 = Math.max(y0 - ov, lim.loy);
+      const hy1 = Math.min(y1 + ov, lim.hiy);
+      for (let y = hy0; y <= hy1 && coverage(stroke, p.mask, p.count) < BASE_FLOOR; y += W_SMALL) {
+        addHatch(stroke, height, cw, ch, hx0, y, hx1, y, W_SMALL);
+      }
+      for (let x = hx0; x <= hx1 && coverage(stroke, p.mask, p.count) < BASE_FLOOR; x += W_SMALL) {
+        addHatch(stroke, height, cw, ch, x, hy0, x, hy1, W_SMALL);
+      }
     }
   }
 
@@ -386,8 +460,16 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
   const kx1 = c.core.x1 - canvas.x0;
   const ky1 = c.core.y1 - canvas.y0;
 
+  // strokes show on painted blocks only (brush), so the union of all patches
+  const hideUnion = new Uint8Array(n);
+  for (const p of patches) {
+    for (let i = 0; i < n; i++) {
+      if (p.mask[i] === 1) hideUnion[i] = 1;
+    }
+  }
+
   // one scan; per-stroke edges always sit on top of interiors (cross-hatch)
-  paintAll(data, orig, stroke, edge, chip, hide.mask, c.hide !== null, sh, cw, ch, kx0, ky0, kx1, ky1);
+  paintAll(data, orig, stroke, edge, chip, hideUnion, c.hide !== null, sh, cw, ch, kx0, ky0, kx1, ky1);
 }
 
 function paintAll(
@@ -435,8 +517,10 @@ function paintPixel(data: Uint8ClampedArray, orig: Uint8ClampedArray, sh: Float3
   let g = (PAPER[1] * (1 - dirt) + DIRT[1] * dirt + fibre) * shadeK;
   let b = (PAPER[2] * (1 - dirt) + DIRT[2] * dirt + fibre) * shadeK;
   const L = luma(r, g, b);
-  if (L < LUMA_FLOOR) {
-    const add = LUMA_FLOOR - L; // paper + dirt, never below luma 160
+  // lift to LUMA_FLOOR + 1: per-channel rounding can otherwise shave up to 0.5
+  // off the luma, leaving a "160" pixel at 159.5 — below the coverage floor
+  if (L < LUMA_FLOOR + 1) {
+    const add = LUMA_FLOOR + 1 - L; // paper + dirt, never below luma 160 after rounding
     r += add;
     g += add;
     b += add;
@@ -446,7 +530,8 @@ function paintPixel(data: Uint8ClampedArray, orig: Uint8ClampedArray, sh: Float3
   let pb = clamp255(Math.round(b));
   if (onEdge === 1) {
     // per-stroke dirt line + burr shading between luma EDGE_LO..EDGE_HI, on top
-    const e = clampRange(luma(pr, pg, pb), EDGE_LO, EDGE_HI);
+    // (+1: rounding must not dip a floor-clamped edge below EDGE_LO either)
+    const e = clampRange(luma(pr, pg, pb), EDGE_LO + 1, EDGE_HI);
     const sc = e / Math.max(1e-3, luma(pr, pg, pb));
     pr = clamp255(Math.round(pr * sc));
     pg = clamp255(Math.round(pg * sc));
