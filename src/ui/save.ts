@@ -46,13 +46,9 @@ function browserApis(): Apis {
 export async function runSave(m: SaveMethod, blob: Blob, name: string, apis: Apis = browserApis()): Promise<'saved' | 'cancelled'> {
   try {
     if (m === 'share' && apis.share) {
-      await apis.share({ files: [new File([blob], name, { type: blob.type })] });
+      await apis.share({ files: [new File([blob], name, { type: 'image/jpeg' })] });
     } else if (m === 'picker' && apis.picker) {
-      const types =
-        blob.type === 'image/png'
-          ? [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }]
-          : [{ description: 'JPEG image', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }];
-      const h = await apis.picker({ suggestedName: name, types });
+      const h = await apis.picker({ suggestedName: name, types: [{ description: 'JPEG image', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }] });
       const w = await h.createWritable();
       await w.write(blob);
       await w.close();
@@ -88,8 +84,8 @@ export type SaveSheet = { open(): void; close(): void; isOpen(): boolean; refres
 export function mountSave(
   host: HTMLElement,
   opts: {
-    requestExport(quality: number): Promise<{ bytes: Uint8Array; mime: string }>;
-    fileName(mime: string): string;
+    requestExport(quality: number): Promise<Uint8Array>;
+    fileName(): string;
     size(): { W: number; H: number };
     onSaved(): void;
     onError(msg: string): void;
@@ -106,8 +102,8 @@ export function mountSave(
   el.innerHTML = `
     <div class="drag-zone"><div class="grab" aria-hidden="true"></div>
     <div class="sheet-head"><h2 id="save-title">Save photo</h2><button type="button" class="icon-btn close" aria-label="Close">${ICON.close}</button></div></div>
-    <div class="save-prev"><div class="prev-box"><img alt=""><span class="spinner" aria-hidden="true"></span></div><div class="meta"><b></b><span class="dims"></span><span>Location and camera details removed</span><span class="png-note" hidden>Saved as PNG to keep the see-through holes.</span></div></div>
-    <div class="row quality-row"><div class="lab">Quality</div>
+    <div class="save-prev"><div class="prev-box"><img alt=""><span class="spinner" aria-hidden="true"></span></div><div class="meta"><b></b><span class="dims"></span><span>Location and camera details removed</span></div></div>
+    <div class="row"><div class="lab">Quality</div>
       <div class="seg" role="group" aria-label="Quality">
         <button type="button" data-q="smaller">Smaller</button><button type="button" data-q="high" aria-pressed="true">High</button><button type="button" data-q="best">Best</button>
       </div></div>
@@ -117,8 +113,6 @@ export function mountSave(
   const img = el.querySelector('img')!;
   const nameEl = el.querySelector('.meta b')!;
   const dims = el.querySelector('.dims')!;
-  const qualityRow = el.querySelector<HTMLElement>('.quality-row')!;
-  const pngNote = el.querySelector<HTMLElement>('.png-note')!;
   const go = el.querySelector<HTMLButtonElement>('.go')!;
   const goLabel = go.querySelector('.go-label')!;
   let quality: QualityName = 'high';
@@ -136,17 +130,10 @@ export function mountSave(
     el.classList.add('preparing');
     goLabel.textContent = 'Preparing…';
     opts.requestExport(QUALITY[quality]).then(
-      ({ bytes, mime }) => {
+      (bytes) => {
         if (my !== token || !open) return;
-        const isPng = mime === 'image/png';
-        const name = opts.fileName(mime);
-        blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime });
-        method = detectMethod(new File([blob], name, { type: mime }));
-        nameEl.textContent = name;
-        const { W, H } = opts.size();
-        dims.textContent = `${isPng ? 'PNG' : 'JPEG'}, ${W} × ${H}`;
-        qualityRow.hidden = isPng; // PNG is lossless; quality does nothing
-        pngNote.hidden = !isPng;
+        blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
+        method = detectMethod(new File([blob], opts.fileName(), { type: 'image/jpeg' }));
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         previewUrl = URL.createObjectURL(blob);
         img.src = previewUrl;
@@ -170,11 +157,9 @@ export function mountSave(
     el.classList.toggle('open', on);
     scrim.hidden = !on;
     if (on) {
-      nameEl.textContent = opts.fileName('image/jpeg'); // provisional; prepare() corrects it to PNG
+      nameEl.textContent = opts.fileName();
       const { W, H } = opts.size();
       dims.textContent = `JPEG, ${W} × ${H}`;
-      qualityRow.hidden = false;
-      pngNote.hidden = true;
       prepare();
       go.focus({ preventScroll: true });
     } else {
@@ -194,7 +179,7 @@ export function mountSave(
   );
   go.addEventListener('click', () => {
     if (!blob) return;
-    runSave(method, blob, opts.fileName(blob.type)).then(
+    runSave(method, blob, opts.fileName()).then(
       (r) => {
         if (r === 'saved') {
           setOpen(false);

@@ -38,8 +38,8 @@ describe('worker loadFile ordering', () => {
     // and the worker really holds photo B: export the render and look at its size
     await send({ type: 'render', job: 1, regions: [], settings: { intensity: 0.7, bleed: 1, jag: 2, seed: 1, scramble: true, scale: 1, colour: 'auto' } });
     await send({ type: 'export', job: 2, renderJob: 1, quality: 90 });
-    const exp = posted.find((m) => m.type === 'exported') as unknown as { bytes: Uint8Array };
-    const img = decodeJpeg(exp.bytes);
+    const exp = posted.find((m) => m.type === 'exported') as unknown as { jpeg: Uint8Array };
+    const img = decodeJpeg(exp.jpeg);
     expect([img.width, img.height]).toEqual([40, 30]);
   });
 

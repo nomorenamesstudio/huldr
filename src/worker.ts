@@ -32,8 +32,7 @@ ctx.onmessage = async (e) => {
   }
   const r = handleMessage(state, msg);
   if (r === null) return;
-  const m = r instanceof Promise ? await r : r; // the PNG export lands asynchronously
   const transfer: Transferable[] =
-    m.type === 'rendered' ? m.crops.map((c) => c.image.data.buffer) : m.type === 'exported' ? [m.bytes.buffer] : [];
-  ctx.postMessage(m, transfer);
+    r.type === 'rendered' ? r.crops.map((c) => c.image.data.buffer) : r.type === 'exported' ? [r.jpeg.buffer] : [];
+  ctx.postMessage(r, transfer);
 };

@@ -187,7 +187,7 @@ const look = mountLook(editor, state.settings, {
 
 const save = mountSave(editor, {
   requestExport,
-  fileName: (mime) => `${state.name.replace(/\.[^.]+$/, '') || 'photo'}_huldr.${mime === 'image/png' ? 'png' : 'jpg'}`,
+  fileName: () => `${state.name.replace(/\.[^.]+$/, '') || 'photo'}_huldr.jpg`,
   size: () => ({ W: state.W, H: state.H }),
   onSaved: () => showToast('Saved'),
   onError: (msg) => showToast(msg),
@@ -215,7 +215,7 @@ let job = 0;
 let lastRenderJob = 0;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let dirty: Rect[] = [];
-let pendingExport: { job: number; resolve(b: { bytes: Uint8Array; mime: string }): void; reject(e: Error): void } | null = null;
+let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error): void } | null = null;
 let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
 let busyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -242,7 +242,7 @@ function requestRender(final: boolean): void {
 }
 
 /** Render the current state and encode it; the worker refuses if that render failed. */
-function requestExport(quality: number): Promise<{ bytes: Uint8Array; mime: string }> {
+function requestExport(quality: number): Promise<Uint8Array> {
   clearTimeout(renderTimer);
   postRender();
   const renderJob = lastRenderJob;
@@ -265,7 +265,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     view.patch(m.crops, dirty);
     dirty = m.crops.map((c) => c.rect);
   } else if (m.type === 'exported') {
-    if (pendingExport?.job === m.job) pendingExport.resolve({ bytes: m.bytes, mime: m.mime });
+    if (pendingExport?.job === m.job) pendingExport.resolve(m.jpeg);
     pendingExport = null;
   } else if (m.type === 'error') {
     if (m.job === lastRenderJob) renderBusy(false); // a failed render must not leave the spinner on

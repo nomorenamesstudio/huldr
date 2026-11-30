@@ -59,7 +59,7 @@ export class View {
     this.wrap.className = 'view-wrap';
     this.wrap.append(this.cvOrig, this.cvImg);
     host.append(this.wrap, this.cvOverlay);
-    this.ctx = this.cvImg.getContext('2d')!; // alpha-capable: see-through holes show the CSS checkerboard
+    this.ctx = this.cvImg.getContext('2d', { alpha: false })!;
     this.ctxOrig = this.cvOrig.getContext('2d', { alpha: false })!;
     this.overlay = this.cvOverlay.getContext('2d')!;
     this.tmp = document.createElement('canvas');
@@ -100,9 +100,6 @@ export class View {
       // canvas sizing resets these; the big downscale deserves 'high'
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      // match load.ts flattenAlpha: a transparent upload previews on white, as it is edited and saved
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, this.dw, this.dh);
       ctx.drawImage(bitmap, 0, 0, this.dw, this.dh);
     }
     this.host.classList.remove('comparing');
@@ -133,8 +130,6 @@ export class View {
         this.tmp.height = ch;
       }
       this.tmpCtx.putImageData(new ImageData(c.image.data as Uint8ClampedArray<ArrayBuffer>, cw, ch), 0, 0);
-      // alpha-0 pixels must not keep the old bitmap under them
-      this.ctx.clearRect(c.rect.x0 * this.sc, c.rect.y0 * this.sc, cw * this.sc, ch * this.sc);
       this.ctx.drawImage(
         this.tmp,
         0, 0, cw, ch,
