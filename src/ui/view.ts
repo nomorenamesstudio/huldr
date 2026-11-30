@@ -191,6 +191,28 @@ export class View {
     this.onViewChange();
   }
 
+  /**
+   * Bring an image-space box into the top `visibleH` px of the view (e.g. above
+   * the phone Look sheet): zoom out only if it doesn't fit, then centre it there.
+   * Leaves the view alone when the box is already in sight.
+   */
+  reveal(box: { x: number; y: number; w: number; h: number }, visibleH: number): void {
+    const hw = this.host.clientWidth;
+    const m = 16;
+    if (!this.bitmap || box.w <= 0 || box.h <= 0 || visibleH <= 2 * m) return;
+    let s = this.z * this.sc;
+    const a = this.toScreen(box.x, box.y);
+    if (a.x >= m && a.y >= m && a.x + box.w * s <= hw - m && a.y + box.h * s <= visibleH - m) return;
+    const fit = Math.min((hw - 2 * m) / box.w, (visibleH - 2 * m) / box.h);
+    if (s > fit) this.z = Math.max(0.02, fit / this.sc);
+    s = this.z * this.sc;
+    this.fitted = false;
+    this.tx = hw / 2 - (box.x + box.w / 2) * s;
+    this.ty = visibleH / 2 - (box.y + box.h / 2) * s;
+    this.apply();
+    this.onViewChange();
+  }
+
   private apply(): void {
     this.wrap.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.z})`;
   }

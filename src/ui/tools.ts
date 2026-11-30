@@ -63,6 +63,7 @@ export type ToolsHandle = {
   setBrushSize(px: number): void;
   /** the selected region's bounds in host px, for the on-box bar; null when nothing is selected */
   selectionRect(): RectLike | null;
+  editedBox(): Box | null; // image space: the selected area, else all areas together
 };
 
 type Pt = { x: number; y: number };
@@ -242,7 +243,8 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     for (const r of regions()) {
       const selected = r.id === selId;
       if (r.kind === 'brush') {
-        fillBlocks(ctx, r, selected, liveLevel(r));
+        // painted areas only show while painting or erasing, or when selected (owner request)
+        if (isBrushTool() || selected || liveLevel(r) > 0) fillBlocks(ctx, r, selected, liveLevel(r));
         continue;
       }
       strokeBox(ctx, { x: r.x, y: r.y, w: r.w, h: r.h }, selected);
@@ -255,6 +257,15 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     if (sel?.kind === 'rect' && !isBrushTool()) drawHandles(ctx, { x: sel.x, y: sel.y, w: sel.w, h: sel.h });
     if (isBrushTool() && hover && (!hoverTouch || drag)) drawRing(ctx, hover);
     hooks.drawn();
+  }
+
+  function editedBox(): Box | null {
+    const sel = findRegion(hooks.selected());
+    const boxes = (sel ? [sel] : regions()).map(bboxOf).filter((b): b is Box => b !== null);
+    if (boxes.length === 0) return null;
+    const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
   function selectionRect(): RectLike | null {
@@ -556,5 +567,6 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
       brushSize = Math.min(BRUSH_MAX, Math.max(BRUSH_MIN, px));
     },
     selectionRect,
+    editedBox,
   };
 }

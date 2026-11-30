@@ -1,3 +1,4 @@
+import { padOf } from './pad.ts';
 import { type Img, type Rect } from '../img.ts';
 import type { Rng } from '../rng.ts';
 import { backdropRgba } from './backdrop.ts';
@@ -280,7 +281,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   // apply.ts's burn canvas pad (0.6 × core long side, review round 2),
   // recomputed to tell mid-photo canvas sides (the zones must end inside
   // those) from image-clipped sides, where the burn runs off the photo
-  const padCanvas = Math.ceil((0.6 * Math.max(c.core.x1 - c.core.x0, c.core.y1 - c.core.y0)) / c.b) * c.b;
+  const padCanvas = padOf(c, 'burn');
   const mid = (v: number, want: number) => v === want;
   const polar = c.hide === null; // rect patches: the polar model; brush: the field model
   const bubbleAmp = 0.8 + 0.6 * a.burnRim;
@@ -336,7 +337,8 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       const rx = Math.min(roomX, roomXr);
       const ry = Math.min(roomY, roomYr);
       const fineAmp = Math.min(2 + 0.015 * (ax + ay), 10);
-      const rimW = Math.min(3 + 12 * a.burnRim, 0.25 * Math.max(4, Math.min(rx, ry)));
+      // owner: the rim read tight even at max; it now grows with the hole too
+      const rimW = Math.min(3 + 22 * a.burnRim + 0.12 * a.burnRim * 0.5 * (ax + ay), 0.25 * Math.max(4, Math.min(rx, ry)));
       const haloBand = Math.max(0, Math.min(0.05 * Math.max(ax, ay) + 3, 0.12 * Math.min(rx, ry)));
       // how softly a lobe eases into the canvas margin before the cap
       const knee = Math.min(110, Math.max(45, 0.3 * Math.min(rx, ry)));
@@ -357,7 +359,8 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       // box's long side across (owner); lobes and dipole are clamped per bin
       // against the canvas sides instead of shrinking to fit
       const zones = 2.05 * rimW + 1.65 * scorchBand + haloBand + fineAmp + 2;
-      const padFull = Math.min(0.08 * (ax + ay), Math.max(0, rx - zones - ax), Math.max(0, ry - zones - ay));
+      const padFull = Math.min(0.3 * Math.max(ax, ay), // owner: Spread must visibly grow eye-box burns too
+ Math.max(0, rx - zones - ax), Math.max(0, ry - zones - ay));
       // the lobes may spend the canvas slack plus half the soft-knee share —
       // the strong inner stain must always end inside the canvas; only its
       // faint outer fade may thin out toward a border (a stain clipped mid-band
@@ -438,7 +441,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         mid(canvas.y1, c.core.y1 + padCanvas) ? ch - by1 : Infinity,
       );
       const R = room === Infinity ? 4 * (S + padReq) + 40 : room;
-      const rimW = Math.min(3 + 12 * a.burnRim, (0.3 * R) / 2.05);
+      const rimW = Math.min(3 + 22 * a.burnRim + 0.12 * a.burnRim * S, (0.3 * R) / 2.05);
       const organic = 0.62 * R; // the hole's wobble budget: bulge, lobes, rags, then padding
       bulge = Math.min(0.03 * S + 2, 0.08 * organic);
       const fineAmp = Math.min(0.05 * S + 2, 0.15 * organic);

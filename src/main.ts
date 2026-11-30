@@ -175,6 +175,12 @@ const look = mountLook(editor, state.settings, {
   onOpenChange: (open) => {
     editor.classList.toggle('look-open', open);
     tips.reflow();
+    // phone: move what's being edited above the sheet, so changes are visible (owner request)
+    const box = tools.editedBox();
+    if (open && box && !desktop.matches) {
+      const visibleH = editor.getBoundingClientRect().bottom - look.el.offsetHeight - stage.getBoundingClientRect().top;
+      view.reveal(box, Math.min(stage.clientHeight, visibleH));
+    }
   },
 });
 

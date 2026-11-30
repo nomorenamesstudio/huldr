@@ -4,24 +4,19 @@ import { cellSize, erase } from '../glitch/erase.ts';
 import { coreOf } from '../glitch/geometry.ts';
 import { shapeMask, shapeOf } from '../glitch/shape.ts';
 import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type Core, type Region, type Settings } from '../types.ts';
+import { padOf } from './pad.ts';
 import { feather, soften } from './blur.ts';
 import { burn } from './burn.ts';
 import { effectOf } from './sanitize.ts';
 import { scratch } from './scratch.ts';
 import { tear } from './tear.ts';
 
-/** Canvas padding share of the core's long side, per effect: burn needs room
- *  for its lobed hole, char rim, scorch band and halo, tear for its outline,
- *  paper strip and shadow; scratch 0.6 so stroke overshoot ends tapered and
- *  scattered inside the clip margin, never at the canvas border. */
-const PAD: Record<AnalogEffect, number> = { burn: 0.6, tear: 0.6, scratch: 0.6 };
-
 /** The analog canvas: the core padded on every side by the effect's share of
  *  the core's long side, clamped to the image. Rounded up to the block grid —
  *  shapeOf indexes blocks from (core.x0 - canvas.x0), which must land on
  *  whole blocks (spec §5.9 grid rule). */
 function canvasOfAnalog(c: Core, W: number, H: number, effect: AnalogEffect): Rect {
-  const pad = Math.ceil((PAD[effect] * Math.max(c.core.x1 - c.core.x0, c.core.y1 - c.core.y0)) / c.b) * c.b;
+  const pad = padOf(c, effect);
   return {
     x0: Math.max(0, c.core.x0 - pad),
     y0: Math.max(0, c.core.y0 - pad),

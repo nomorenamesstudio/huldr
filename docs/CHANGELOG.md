@@ -11,6 +11,9 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-30 Feature: Burn: analog boxes can burn through, with a charred, bubbled rim and a scorched halo.
 - 2026-11-30 Feature: Tear: analog boxes can be torn out of the print, with a fibrous paper edge, or cut off at the photo's edge.
 - 2026-11-30 Feature: Scratch-out: analog boxes can be scratched out with frantic key-scratch hatching down to the paper.
+- 2026-11-30 Change: Burn's Rim goes much thicker at the top of its range, and Spread visibly grows small boxes like found eyes too.
+- 2026-11-30 Change: painted areas only show their highlight while painting or erasing (or when selected).
+- 2026-11-30 Feature: on phones, opening Look moves the box or painted area you're editing above the sheet, so you can see the change.
 
 ## 0.1.3 (2026-11-30)
 
