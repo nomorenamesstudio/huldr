@@ -1,9 +1,9 @@
 <p align="center"><img src="docs/images/header.png" alt="huldr: a photo of a woman whose eyes are covered by a colourful JPEG glitch, next to the huldr wordmark" width="100%"></p>
 <p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
-# huldr: hide eyes and faces in photos with a glitch
+# huldr: scrub eyes and faces from photos with a glitch
 
-huldr is a free, open-source photo censor that runs in your browser. It erases the eyes or faces you pick for good, then dresses the spot up as a corrupted JPEG instead of a black bar. Nothing is uploaded, it works offline, and it runs on phones as well as computers.
+huldr is a free, open-source photo censor that runs in your browser. It scrubs eyes, faces and anything else that gives someone away, like tattoos or name tags, for good, then covers the spot with a corrupted-JPEG glitch instead of a black bar. EXIF and GPS data are stripped on save, nothing is uploaded, and it works offline.
 
 **[Open huldr](https://huldr.nomorenames.studio/)**, no install and no account.
 
