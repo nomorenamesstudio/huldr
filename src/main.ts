@@ -4,8 +4,9 @@ import type { FromWorker } from './protocol.ts';
 import { detectAvailable, detectEyes, scaleBoxes } from './detect/faces.ts';
 import { EXAMPLES } from './examples.ts';
 import { registerSW } from './sw-register.ts';
-import { DEFAULTS, type Region, type Settings } from './types.ts';
+import { ANALOG_DEFAULTS, DEFAULTS, type AnalogEffect, type Region, type Settings } from './types.ts';
 import { mountBoxBar } from './ui/boxbar.ts';
+import { assignEffects } from './ui/effects.ts';
 import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
 import { ICON } from './ui/icons.ts';
 import { mountLook } from './ui/look.ts';
@@ -26,7 +27,7 @@ const state = {
   H: 0,
   regions: [] as Region[],
   nextId: 1,
-  settings: { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) } as Settings,
+  settings: { ...DEFAULTS, analog: { ...ANALOG_DEFAULTS }, seed: Math.floor(Math.random() * 2 ** 31) } as Settings,
   tool: 'box' as DockTool,
   selected: null as number | null,
 };
@@ -106,9 +107,18 @@ EXAMPLES.slice(0, 3).forEach((ex, i, all) => {
 /* ---------- view, tools, chrome ---------- */
 
 const view = new View(stage);
+let defaultEffect: AnalogEffect = 'burn'; // UI only, never sent to the worker; the last effect picked
 const boxbar = mountBoxBar(stage, {
   onReroll: () => tools.rerollSelected(),
   onDelete: () => tools.deleteSelected(),
+  onEffect: (e) => {
+    const sel = state.regions.find((r) => r.id === state.selected);
+    if (!sel) return;
+    sel.analog = e;
+    defaultEffect = e;
+    requestRender(true);
+    syncBoxBar();
+  },
 });
 const zoom = mountZoom(stage, view);
 
@@ -126,8 +136,17 @@ const tools = mountTools(view, {
     requestRender(final);
     if (final) save.refresh(); // an open Save sheet re-prepares so it never holds stale bytes
   },
-  drawn: () => boxbar.show(state.tool === 'paint' || state.tool === 'erase' ? null : tools.selectionRect()),
+  defaultEffect: () => defaultEffect,
+  drawn: syncBoxBar,
 });
+
+/** keep the on-box bar in step with technique + selected box's effect */
+function syncBoxBar(): void {
+  const sel = state.regions.find((r) => r.id === state.selected);
+  const mode = state.settings.technique === 'analog' ? 'analog' : 'glitch';
+  boxbar.setMode(mode, sel?.analog ?? defaultEffect);
+  boxbar.show(state.tool === 'paint' || state.tool === 'erase' ? null : tools.selectionRect());
+}
 view.onViewChange = () => {
   tools.draw();
   zoom.sync();
@@ -147,6 +166,10 @@ const dock = mountDock(editor, {
 
 const look = mountLook(editor, state.settings, {
   onChange: (final) => requestRender(final),
+  onTechnique: (t) => {
+    if (t === 'analog') assignEffects(state.regions, defaultEffect); // every box keeps/gets an effect before Analog draws
+    syncBoxBar();
+  },
   onShuffleAll: () => {
     for (const r of state.regions) delete r.seed; // "all" means the re-rolled boxes too
     requestRender(true);
@@ -376,7 +399,7 @@ const detect = latestWins(async ({ o, replace }: { o: EyesOptions; replace: bool
       showToast('No faces found. Draw a box instead.');
       setTool('box');
     }
-    for (const b of found) state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, auto: true });
+    for (const b of found) state.regions.push({ id: state.nextId++, kind: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, auto: true, analog: defaultEffect });
     requestRender(true);
     save.refresh();
     tools.draw();

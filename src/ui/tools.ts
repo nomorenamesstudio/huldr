@@ -1,4 +1,4 @@
-import type { BrushRegion, RectRegion, Region } from '../types.ts';
+import type { AnalogEffect, BrushRegion, RectRegion, Region } from '../types.ts';
 import { MCU } from '../types.ts';
 import type { RectLike } from './boxbar.ts';
 import { paintBlocks } from './brush.ts';
@@ -53,6 +53,7 @@ export type ToolsHooks = {
   tool(): Tool;
   changed(final: boolean): void; // a region was added, removed or mutated
   drawn(): void; // the overlay was redrawn (selection bar follows)
+  defaultEffect(): AnalogEffect; // effect stamped on newly created boxes (UI state, never sent to the worker)
 };
 
 export type ToolsHandle = {
@@ -335,7 +336,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     } else {
       const cols = Math.ceil(hooks.W() / MCU);
       const rows = Math.ceil(hooks.H() / MCU);
-      region = { id: hooks.allocId(), kind: 'brush', blocks: new Uint8Array(cols * rows), cols, rows };
+      region = { id: hooks.allocId(), kind: 'brush', blocks: new Uint8Array(cols * rows), cols, rows, analog: hooks.defaultEffect() };
       regions().push(region);
       created = true;
       hooks.select(region.id);
@@ -503,7 +504,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
       const b = boxFromDrag(d.start, p, hooks.W(), hooks.H());
       if (b) {
         const rb = roundBox(b);
-        const region: RectRegion = { id: hooks.allocId(), kind: 'rect', x: rb.x, y: rb.y, w: rb.w, h: rb.h };
+        const region: RectRegion = { id: hooks.allocId(), kind: 'rect', x: rb.x, y: rb.y, w: rb.w, h: rb.h, analog: hooks.defaultEffect() };
         regions().push(region);
         hooks.select(region.id);
         notify(true);

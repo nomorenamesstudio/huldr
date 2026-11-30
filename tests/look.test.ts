@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clampSetting, SLIDERS, type SliderSpec } from '../src/ui/look.ts';
-import { DEFAULTS } from '../src/types.ts';
+import { ANALOG_SLIDERS, clampSetting, resetLook, SLIDERS, type AnalogSliderSpec, type SliderSpec } from '../src/ui/look.ts';
+import { ANALOG_DEFAULTS, DEFAULTS, type Settings } from '../src/types.ts';
 
 const QUALITY_SPEC = { min: 70, max: 100, step: 1, default: 92 };
 const byKey = (key: SliderSpec['key'] | 'quality'): Pick<SliderSpec, 'min' | 'max' | 'step' | 'default'> => {
@@ -58,3 +58,42 @@ describe('clampSetting', () => {
   });
 });
 
+
+
+describe('ANALOG_SLIDERS', () => {
+  it('has the five sliders with plain labels and 0..1 ranges', () => {
+    expect(ANALOG_SLIDERS.map((s) => [s.key, s.label, s.group])).toEqual([
+      ['burnSize', 'Size', 'burn'],
+      ['burnRim', 'Rim', 'burn'],
+      ['tearRough', 'Roughness', 'tear'],
+      ['scratchViolence', 'Violence', 'scratch'],
+      ['scratchWidth', 'Stroke width', 'scratch'],
+    ]);
+    for (const s of ANALOG_SLIDERS as AnalogSliderSpec[]) {
+      expect(s).toMatchObject({ min: 0, max: 1, step: 0.05, default: 0.5 });
+    }
+  });
+
+  it('ANALOG_DEFAULTS values sit on each grid', () => {
+    for (const spec of ANALOG_SLIDERS) {
+      expect(clampSetting(spec, ANALOG_DEFAULTS[spec.key])).toBe(ANALOG_DEFAULTS[spec.key]);
+    }
+    expect(ANALOG_DEFAULTS.backdrop).toBe('white');
+  });
+});
+
+describe('resetLook', () => {
+  it("restores technique 'glitch' and a fresh copy of ANALOG_DEFAULTS (not shared)", () => {
+    const s: Settings = { ...DEFAULTS, technique: 'analog', analog: { ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize: 1, scratchWidth: 0 } };
+    resetLook(s);
+    expect(s.technique).toBe('glitch');
+    expect(s.analog).toEqual(ANALOG_DEFAULTS);
+    expect(s.analog).not.toBe(ANALOG_DEFAULTS);
+    // mutating the restored copy never pollutes ANALOG_DEFAULTS or a later reset
+    s.analog!.burnSize = 0;
+    s.analog!.backdrop = 'transparent';
+    expect(ANALOG_DEFAULTS.burnSize).toBe(0.5);
+    resetLook(s);
+    expect(s.analog).toEqual(ANALOG_DEFAULTS);
+  });
+});

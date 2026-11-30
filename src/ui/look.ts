@@ -1,4 +1,4 @@
-import { blockScale, DEFAULTS, type BlockSize, type Settings } from '../types.ts';
+import { ANALOG_DEFAULTS, blockScale, DEFAULTS, type AnalogEffect, type AnalogSettings, type BlockSize, type Settings } from '../types.ts';
 import { ICON } from './icons.ts';
 import { dragBodyToClose, dragToClose } from './sheetdrag.ts';
 
@@ -14,6 +14,22 @@ export const SLIDERS: SliderSpec[] = [
   { key: 'bleed', label: 'Spill', min: 0, max: 2, step: 0.1, default: 1.0 },
   { key: 'jag', label: 'Ragged edge', min: 0, max: 5, step: 1, default: 2 },
 ];
+
+export type AnalogSliderSpec = { key: keyof Omit<AnalogSettings, 'backdrop'>; label: string; group: AnalogEffect; min: number; max: number; step: number; default: number };
+
+/** Analog sliders: one value per effect shared by all boxes, 0..1 step 0.05, default 0.5. */
+export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
+  { key: 'burnSize', label: 'Size', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'burnRim', label: 'Rim', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'tearRough', label: 'Roughness', group: 'tear', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'scratchViolence', label: 'Violence', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'scratchWidth', label: 'Stroke width', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },
+];
+
+/** Restore every per-photo Look setting to defaults; a fresh ANALOG copy is never shared. */
+export function resetLook(s: Settings): void {
+  Object.assign(s, { ...DEFAULTS, analog: { ...ANALOG_DEFAULTS }, seed: Math.floor(Math.random() * 2 ** 31) });
+}
 
 /** Clamp to [min,max] and snap to the step grid anchored at min. NaN falls back to the default. */
 export function clampSetting(spec: Pick<SliderSpec, 'min' | 'max' | 'step' | 'default'>, v: number): number {
@@ -48,7 +64,7 @@ export type Look = { setImage(W: number, H: number): void; reset(): void; open()
 export function mountLook(
   host: HTMLElement,
   s: Settings,
-  opts: { onChange(final: boolean): void; onShuffleAll(): void; onOpenChange(open: boolean): void },
+  opts: { onChange(final: boolean): void; onShuffleAll(): void; onOpenChange(open: boolean): void; onTechnique?(t: 'glitch' | 'analog'): void },
 ): Look {
   const scrim = document.createElement('div');
   scrim.className = 'scrim look-scrim';
@@ -74,7 +90,47 @@ export function mountLook(
     return r;
   };
 
+  // optional so existing Settings literals still type-check; missing = glitch / ANALOG_DEFAULTS
+  s.technique ??= 'glitch';
+  s.analog = { ...(s.analog ?? ANALOG_DEFAULTS) }; // own copy: slider writes never touch the shared default
+
   const syncers: (() => void)[] = []; // re-read every control from `s` after a reset
+  const glitchRows: HTMLElement[] = []; // hidden under Analog
+  const analogRows: HTMLElement[] = []; // hidden under Glitch
+
+  function seg<T extends string>(label: string, items: readonly [T, string][], pick: (v: T) => void): { r: HTMLDivElement; set(v: T): void } {
+    const r = row(`<div class="lab"><span>${label}</span><span class="val"></span></div><div class="seg" role="group" aria-label="${label}"></div>`);
+    const g = r.querySelector('.seg')!;
+    const btns = items.map(([v, text]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.dataset.v = v;
+      b.addEventListener('click', () => pick(v));
+      g.append(b);
+      return b;
+    });
+    return { r, set: (v) => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))) };
+  }
+
+  // Technique comes first: Glitch is exactly today's panel, Analog swaps the rows
+  function setAnalogMode(on: boolean): void {
+    for (const r of glitchRows) r.hidden = on;
+    for (const r of analogRows) r.hidden = !on;
+  }
+  const technique = seg('Technique', [['glitch', 'Glitch'], ['analog', 'Analog']] as const, (v) => {
+    s.technique = v;
+    technique.set(v);
+    setAnalogMode(v === 'analog');
+    opts.onTechnique?.(v);
+    opts.onChange(true);
+  });
+  technique.set(s.technique ?? 'glitch');
+  syncers.push(() => {
+    technique.set(s.technique ?? 'glitch');
+    setAnalogMode(s.technique === 'analog');
+  });
+
   for (const spec of SLIDERS) {
     const id = `look-${spec.key}`;
     const hint = spec.key === 'bleed' ? '<p class="hint">How far streaks run out of the box.</p>' : '';
@@ -95,21 +151,7 @@ export function mountLook(
     };
     input.addEventListener('input', () => write(false));
     input.addEventListener('change', () => write(true));
-  }
-
-  function seg<T extends string>(label: string, items: readonly [T, string][], pick: (v: T) => void): { r: HTMLDivElement; set(v: T): void } {
-    const r = row(`<div class="lab"><span>${label}</span><span class="val"></span></div><div class="seg" role="group" aria-label="${label}"></div>`);
-    const g = r.querySelector('.seg')!;
-    const btns = items.map(([v, text]) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = text;
-      b.dataset.v = v;
-      b.addEventListener('click', () => pick(v));
-      g.append(b);
-      return b;
-    });
-    return { r, set: (v) => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))) };
+    glitchRows.push(r);
   }
 
   let W = 0;
@@ -126,6 +168,7 @@ export function mountLook(
     block.set(blockSize);
   }
   syncBlock();
+  glitchRows.push(block.r);
 
   const colour = seg('Colour', [['auto', 'Auto'], ['colour', 'Colour'], ['mono', 'Mono']] as const, (v) => {
     s.colour = v;
@@ -134,6 +177,7 @@ export function mountLook(
   });
   colour.set(s.colour);
   syncers.push(() => colour.set(s.colour));
+  glitchRows.push(colour.r);
 
   const sw = row(`<div class="sw"><div><div class="lab"><span id="look-scr-l">Shuffle pixels</span></div><p class="hint">Extra scramble on top of the erase.</p></div>
     <button type="button" class="toggle" role="switch" aria-labelledby="look-scr-l"></button></div>`);
@@ -145,6 +189,52 @@ export function mountLook(
     toggle.setAttribute('aria-checked', String(s.scramble));
     opts.onChange(true);
   });
+  glitchRows.push(sw);
+
+  /* ---------- Analog rows (hidden under Glitch) ---------- */
+  // s.analog is re-read everywhere: reset() swaps in a fresh copy
+  const backdrop = seg('Backdrop', [['white', 'White'], ['dark', 'Dark'], ['transparent', 'See-through']] as const, (v) => {
+    (s.analog ??= { ...ANALOG_DEFAULTS }).backdrop = v;
+    backdrop.set(v);
+    opts.onChange(true);
+  });
+  backdrop.set(s.analog.backdrop);
+  syncers.push(() => backdrop.set(s.analog?.backdrop ?? 'white'));
+  analogRows.push(backdrop.r);
+
+  let lastGroup: AnalogEffect | null = null;
+  for (const spec of ANALOG_SLIDERS) {
+    if (spec.group !== lastGroup) {
+      lastGroup = spec.group;
+      const head = document.createElement('p');
+      head.className = 'group-head';
+      head.textContent = spec.group === 'burn' ? 'Burn' : spec.group === 'tear' ? 'Tear' : 'Scratch';
+      rows.append(head);
+      analogRows.push(head);
+    }
+    const id = `look-analog-${spec.key}`;
+    const r = row(`<div class="lab"><label for="${id}">${spec.label}</label><span class="val"></span></div>
+      <input type="range" id="${id}" min="${spec.min}" max="${spec.max}" step="${spec.step}">`);
+    const input = r.querySelector('input')!;
+    const val = r.querySelector('.val')!;
+    const read = (): number => s.analog?.[spec.key] ?? spec.default;
+    input.value = String(read());
+    val.textContent = String(read());
+    syncers.push(() => {
+      input.value = String(read());
+      val.textContent = String(read());
+    });
+    const write = (final: boolean): void => {
+      (s.analog ??= { ...ANALOG_DEFAULTS })[spec.key] = clampSetting(spec, Number(input.value));
+      val.textContent = String(read());
+      opts.onChange(final);
+    };
+    input.addEventListener('input', () => write(false));
+    input.addEventListener('change', () => write(true));
+    analogRows.push(r);
+  }
+
+  setAnalogMode(s.technique === 'analog');
 
   // the seed itself stays internal: people want "a different glitch", not a number
   const vr = row(`<div class="sw"><div class="lab"><span>Variation</span></div>
@@ -181,7 +271,7 @@ export function mountLook(
     el,
     reset() {
       // each photo starts from the defaults (the owner found carried-over settings confusing)
-      Object.assign(s, { ...DEFAULTS, seed: Math.floor(Math.random() * 2 ** 31) });
+      resetLook(s); // fresh ANALOG_DEFAULTS copy, technique 'glitch', never a shared object
       blockSize = 'm';
       syncBlock();
       for (const f of syncers) f();
