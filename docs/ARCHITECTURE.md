@@ -59,8 +59,27 @@ Each region gets its own PRNG, seeded from `hashSeed(globalSeed, region.id)`, wh
 - **Same seed, same picture.** `tests/pipeline.test.ts`: `deterministic: two renders are byte-identical`, over the same matrix. Byte-identical per browser engine — `Math.log`/`Math.cos` can differ in the last bit across engines, which `src/rng.ts` notes.
 - **Corruption never crashes the render.** `tests/pipeline.test.ts`: `1000 seeds never throw (96x64, intensity 1, bleed 2)`; the decoder's tolerance is pinned by `tests/decoder.test.ts` (`scan bit flips never throw`, `truncated scan never throws`).
 
+## Analog (0.2)
+
+A photo is either Glitch or Analog (`Settings.technique`); `renderAll` sends every region through `applyRegion` or `applyAnalog` (`src/analog/apply.ts`). Look picks one analog effect for the whole photo and stamps it on every box (`Region.analog`); the engine itself would take a different effect per box.
+
+`applyAnalog`, per region:
+
+1. **Core** at a fixed 16 px grid (`coreOf(region, W, H, 16)`), whatever the glitch block size is, so holes hug the drawn box.
+2. **Canvas:** the core padded by a per-effect share of its long side (`src/analog/pad.ts`: Burn 1.2, Tear 0.6, Scratch 0.6), clamped to the image.
+3. **Erase:** the same `erase` as the glitch, over the plain core blocks (jag 0). This is the privacy step; nothing after it can bring detail back.
+4. **Soften:** a blur written only inside the erased area, so its cells never read as digital squares. Scratch-out also **feathers** the erased edge into the photo (`feather` in `blur.ts`), since thin scratches show it.
+5. **Effect:** `burn.ts`, `tear.ts` or `scratch.ts` draw on the canvas crop. They read only the crop (erased inside, untouched outside), settings and the region's RNG.
+
+Shared helpers: seeded noise (`noise.ts`), height-field shading with one fixed top-left light (`height.ts`), a stroke rasteriser (`stroke.ts`), and per-patch masks (`patches.ts`: a painted area splits into 8-connected patches, each with its own hole, tear or hatching).
+
+**Why the erase stays under every effect:** the effects are drawings, and some are partly see-through (scorch, stain, gaps between scratches). With the erase underneath, what shows through is cell means plus noise, never detail, so the v0.1 detail-independence argument holds for every effect and every slider value.
+
+Tests: `tests/analog.test.ts` runs the v0.1 invariants for every effect × seeds × rect and painted shapes × each slider at both extremes: `detail independence, containment, deterministic (analog)`, `1000 seeds never throw`, the overlap case, `fuzz: 200 random cases -> detail independence`, and the edge cases. Each effect also has its own look tests (`analog-burn`, `analog-tear`, `analog-scratch`, `analog-scratch-clip`): coverage of the target (hole or char for Burn, hole for Tear, at least 85% gouged for Scratch-out), no straight canvas cuts, and the specific looks the owner asked for. Glitch output is pinned by hash (`tests/glitch-pin.test.ts`), so analog work can't change it.
+
 ## Where things live
 
+- `src/analog/` — the analog technique: `apply.ts`, the three effects and their helpers.
 - `src/glitch/` — the pipeline and its steps: shape, erase, scramble, corrupt, bleed (tears, streaks, slips, drags), colour, resample.
 - `src/jpeg/` — the encoder, the tolerant decoder and the shared tables.
 - `src/worker.ts`, `src/workerCore.ts`, `src/protocol.ts` — the worker and its messages.
