@@ -99,11 +99,11 @@ describe('patches', () => {
 });
 
 describe('sanitize (trust boundary)', () => {
-  it('sanitizeAnalog: unknown backdrop -> white, numbers clamped to [0,1], NaN -> default', () => {
+  it('sanitizeAnalog: unknown backdrop -> dark, numbers clamped to [0,1], NaN -> default', () => {
     expect(sanitizeAnalog(undefined)).toEqual(ANALOG_DEFAULTS);
     expect(
       sanitizeAnalog({ backdrop: 'purple', burnSize: -3, burnRim: NaN, tearRough: 0.7, scratchViolence: 99, scratchWidth: 'x' }),
-    ).toEqual({ backdrop: 'white', burnSize: 0, burnRim: 0.5, tearRough: 0.7, scratchViolence: 1, scratchWidth: 0.5, scratchSpread: 0.35 });
+    ).toEqual({ backdrop: 'dark', burnSize: 0, burnRim: 0.5, tearRough: 0.7, scratchViolence: 1, scratchWidth: 0.5, scratchSpread: 0.35 });
     expect(sanitizeAnalog({ backdrop: 'dark', burnSize: 0.25 })).toEqual({ ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize: 0.25 });
   });
 

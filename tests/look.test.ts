@@ -80,7 +80,7 @@ describe('ANALOG_SLIDERS', () => {
     for (const spec of ANALOG_SLIDERS) {
       expect(clampSetting(spec, ANALOG_DEFAULTS[spec.key] ?? spec.default)).toBe(ANALOG_DEFAULTS[spec.key]);
     }
-    expect(ANALOG_DEFAULTS.backdrop).toBe('white');
+    expect(ANALOG_DEFAULTS.backdrop).toBe('dark');
   });
 });
 

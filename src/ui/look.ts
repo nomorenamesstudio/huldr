@@ -213,7 +213,7 @@ export function mountLook(
     opts.onChange(true);
   });
   backdrop.set(s.analog.backdrop);
-  syncers.push(() => backdrop.set(s.analog?.backdrop ?? 'white'));
+  syncers.push(() => backdrop.set(s.analog?.backdrop ?? 'dark'));
   analogRows.push({ el: backdrop.r, fx: ['burn', 'tear'] }); // scratch always shows paper
 
   for (const spec of ANALOG_SLIDERS) {

@@ -1,7 +1,7 @@
 import { ANALOG_DEFAULTS, type AnalogEffect, type AnalogSettings, type Region } from '../types.ts';
 
 /** Trust boundary: analog settings arrive over the worker protocol. Unknown
- *  backdrop -> 'white', numbers clamped to [0,1], NaN/missing -> default. */
+ *  backdrop -> 'dark' (the default), numbers clamped to [0,1], NaN/missing -> default. */
 export function sanitizeAnalog(a: unknown): AnalogSettings {
   const o = a !== null && typeof a === 'object' ? (a as Record<string, unknown>) : {};
   const num = (key: keyof Omit<AnalogSettings, 'backdrop'>): number => {
@@ -9,7 +9,7 @@ export function sanitizeAnalog(a: unknown): AnalogSettings {
     return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : ANALOG_DEFAULTS[key] ?? 0.5;
   };
   return {
-    backdrop: o.backdrop === 'dark' || o.backdrop === 'transparent' ? o.backdrop : 'white',
+    backdrop: o.backdrop === 'white' || o.backdrop === 'transparent' ? o.backdrop : 'dark',
     burnSize: num('burnSize'),
     burnRim: num('burnRim'),
     tearRough: num('tearRough'),
