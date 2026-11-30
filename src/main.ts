@@ -48,6 +48,10 @@ app.innerHTML = `
       <h2 id="examples-title">Try an example</h2>
       <div class="thumbs"></div>
     </section>
+    <footer class="start-footer">
+      <p id="photo-credits"></p>
+      <p>Made with <span class="heart" aria-label="love">♥</span> by <a href="https://nomorenames.studio" target="_blank" rel="noopener">No More Names Studio</a></p>
+    </footer>
   </section>
   <section class="editor" id="editor" hidden>
     <header class="top">
@@ -83,21 +87,20 @@ for (const ex of EXAMPLES.slice(0, 3)) {
   img.loading = 'lazy';
   b.append(img);
   b.addEventListener('click', () => void loadExample(ex.file));
-  // credit the photographer right under their photo
-  const cap = document.createElement('figcaption');
+  fig.append(b);
+  thumbs.append(fig);
+}
+// footer: photo credits, then the studio line
+const credits = $('photo-credits');
+credits.append('Example photos by ');
+EXAMPLES.slice(0, 3).forEach((ex, i, all) => {
   const a = document.createElement('a');
   a.href = ex.url;
   a.target = '_blank';
   a.rel = 'noopener';
   a.textContent = ex.by;
-  cap.append(a);
-  fig.append(b, cap);
-  thumbs.append(fig);
-}
-const unsplash = document.createElement('p');
-unsplash.className = 'credit-note';
-unsplash.textContent = 'Photos from Unsplash.';
-thumbs.after(unsplash);
+  credits.append(a, i === all.length - 1 ? ' on Unsplash.' : i === all.length - 2 ? ' and ' : ', ');
+});
 
 /* ---------- view, tools, chrome ---------- */
 
