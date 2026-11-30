@@ -47,9 +47,9 @@ app.innerHTML = `
     <section class="examples" id="examples" aria-labelledby="examples-title">
       <h2 id="examples-title">Try an example</h2>
       <div class="thumbs"></div>
+      <p class="photo-credits" id="photo-credits"></p>
     </section>
     <footer class="start-footer">
-      <p id="photo-credits"></p>
       <p>Made with <span class="heart" aria-label="love">♥</span> by <a href="https://nomorenames.studio" target="_blank" rel="noopener">No More Names Studio</a></p>
       <p class="version"><a href="https://github.com/nomorenamesstudio/huldr/releases/tag/v${__APP_VERSION__}" target="_blank" rel="noopener">v${__APP_VERSION__}</a></p>
     </footer>
@@ -91,7 +91,7 @@ for (const ex of EXAMPLES.slice(0, 3)) {
   fig.append(b);
   thumbs.append(fig);
 }
-// footer: photo credits, then the studio line
+// photo credits, right under the example thumbnails
 const credits = $('photo-credits');
 credits.append('Example photos by ');
 EXAMPLES.slice(0, 3).forEach((ex, i, all) => {

@@ -74,5 +74,6 @@ First public release, live at https://huldr.nomorenames.studio.
 - 2026-11-30 Change: the start screen has a footer with the photo credits and the studio line; thumbnail captions removed.
 - 2026-11-30 Change: the start screen is centred.
 - 2026-11-30 Feature: the version number in the start screen footer, linked to its release.
+- 2026-11-30 Change: the photo credits sit right under the example thumbnails.
 
 </details>

@@ -181,6 +181,9 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .start-footer a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 .start-footer a:hover { color: var(--bone); }
 .start-footer .heart { color: var(--mg); }
+.photo-credits { margin-top: 10px; font-size: 12px; line-height: 1.4; color: var(--ash); }
+.photo-credits a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
+.photo-credits a:hover { color: var(--bone); }
 .start-footer .version { font-size: 12px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 @media (min-height: 760px) {
   /* tall screens: pin it to the bottom edge like a real footer */
