@@ -28,13 +28,20 @@ export function shade(height: Float32Array, w: number, h: number, strength: numb
     for (let x = 0; x < w; x++) {
       const xn = Math.max(0, x - 1),
         xp = Math.min(w - 1, x + 1);
+      const i = y * w + x;
+      // Flat neighbourhoods are exactly 1; skip the normal/specular maths there.
+      if (height[i] === 0 && height[y * w + xn] === 0 && height[y * w + xp] === 0 && height[yn * w + x] === 0 && height[yp * w + x] === 0) {
+        out[i] = 1;
+        continue;
+      }
       // central differences, one-sided at the borders
       const dx = (height[y * w + xp] - height[y * w + xn]) / (xp - xn || 1); // 1-px-wide maps have no neighbour
       const dy = (height[yp * w + x] - height[yn * w + x]) / (yp - yn || 1);
-      const nl = Math.hypot(dx, dy, 1); // normal = (-dx, -dy, 1) / nl
+      const nl = Math.sqrt(dx * dx + dy * dy + 1); // normal = (-dx, -dy, 1) / nl
       const ndl = Math.max(0, (-dx * lx - dy * ly + lz) / nl);
       const ndh = Math.max(0, (-dx * hx - dy * hy + hz) / nl);
-      const k = (ndl + SPEC_AMP * ndh ** SPEC_N) / flat;
+      const ndh2 = ndh * ndh, ndh4 = ndh2 * ndh2, ndh8 = ndh4 * ndh4, ndh16 = ndh8 * ndh8;
+      const k = (ndl + SPEC_AMP * ndh16 * ndh8) / flat;
       out[y * w + x] = 1 + strength * (k - 1);
     }
   }

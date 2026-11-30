@@ -3,13 +3,35 @@ import { hashSeed, Rng } from '../rng.ts';
 import { cellSize, erase } from '../glitch/erase.ts';
 import { coreOf } from '../glitch/geometry.ts';
 import { shapeMask, shapeOf } from '../glitch/shape.ts';
-import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type Core, type Region, type Settings } from '../types.ts';
+import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type AnalogSettings, type Core, type Region, type Settings } from '../types.ts';
 import { padOf } from './pad.ts';
 import { feather, soften } from './blur.ts';
 import { burn } from './burn.ts';
-import { effectOf } from './sanitize.ts';
 import { scratch } from './scratch.ts';
 import { tear } from './tear.ts';
+
+/** Trust boundary: analog settings arrive over the worker protocol. Numbers clamped to [0,1], NaN/missing -> default. */
+export function sanitizeAnalog(a: unknown): AnalogSettings {
+  const o = a !== null && typeof a === 'object' ? (a as Record<string, unknown>) : {};
+  const num = (key: keyof AnalogSettings): number => {
+    const v = o[key];
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : (ANALOG_DEFAULTS[key] ?? 0.5);
+  };
+  return {
+    burnSize: num('burnSize'),
+    burnRim: num('burnRim'),
+    tearRough: num('tearRough'),
+    scratchViolence: num('scratchViolence'),
+    scratchWidth: num('scratchWidth'),
+    scratchSpread: num('scratchSpread'),
+    tearPaper: num('tearPaper'),
+  };
+}
+
+/** Trust boundary: a missing or unknown effect falls back to burn (design: State). */
+export function effectOf(r: Region): AnalogEffect {
+  return r.analog === 'tear' || r.analog === 'scratch' ? r.analog : 'burn';
+}
 
 /** The analog canvas: the core padded on every side by the effect's share of
  *  the core's long side, clamped to the image. Rounded up to the block grid —

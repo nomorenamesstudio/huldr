@@ -1,7 +1,7 @@
 import { padOf } from './pad.ts';
 import { type Img, type Rect } from '../img.ts';
 import type { Rng } from '../rng.ts';
-import { backdropRgba } from './backdrop.ts';
+import { DARK } from './dark.ts';
 import { shade } from './height.ts';
 import { fbm, valueNoise } from './noise.ts';
 import { patchesOf } from './patches.ts';
@@ -351,7 +351,7 @@ function rimWidth(x: number, y: number, b: Blob): number {
 function scorchEnd(x: number, y: number, b: Blob, rw: number): number {
   const dx = x - b.cx;
   const dy = y - b.cy;
-  const R = Math.hypot(dx, dy) || 1e-3;
+  const R = Math.sqrt(dx * dx + dy * dy) || 1e-3;
   const side = Math.max(0, (dx * b.upX + dy * b.upY) / R); // 0 opposite, 1 on the up side
   const n = valueNoise(x * b.invSc, y * b.invSc, b.seed + 555);
   const n2 = valueNoise(x * b.invSc * 0.33 + 8.3, y * b.invSc * 0.33 - 4.9, b.seed + 557);
@@ -364,6 +364,47 @@ const smooth01 = (v: number): number => {
   const t = v < 0 ? 0 : v > 1 ? 1 : v;
   return t * t * (3 - 2 * t);
 };
+
+/** A low-frequency noise field sampled on a coarse grid and bilinearly read.
+ *  Burn's wide stains vary over tens of px, so per-pixel hashing is wasted. */
+type NoiseField = { data: Float32Array; cols: number; rows: number; x0: number; y0: number; step: number; flags?: Uint8Array };
+function noiseField(x0: number, y0: number, x1: number, y1: number, step: number, fn: (x: number, y: number) => number): NoiseField {
+  const cols = Math.ceil((x1 - x0) / step) + 1;
+  const rows = Math.ceil((y1 - y0) / step) + 1;
+  const data = new Float32Array(cols * rows);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) data[j * cols + i] = fn(x0 + i * step, y0 + j * step);
+  return { data, cols, rows, x0, y0, step };
+}
+function fieldAt(f: NoiseField, x: number, y: number): number {
+  const fx = Math.max(0, Math.min(f.cols - 1, (x - f.x0) / f.step));
+  const fy = Math.max(0, Math.min(f.rows - 1, (y - f.y0) / f.step));
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  const x1 = Math.min(f.cols - 1, x0 + 1), y1 = Math.min(f.rows - 1, y0 + 1);
+  const tx = fx - x0, ty = fy - y0;
+  const a = f.data[y0 * f.cols + x0]! + (f.data[y0 * f.cols + x1]! - f.data[y0 * f.cols + x0]!) * tx;
+  const b = f.data[y1 * f.cols + x0]! + (f.data[y1 * f.cols + x1]! - f.data[y1 * f.cols + x0]!) * tx;
+  return a + (b - a) * ty;
+}
+
+/** Read the seven interleaved damage factors (dmgF in drawBlob): one weight
+ *  and index setup, then seven bilinear fetches sharing them. Results land in
+ *  the reused DMG array. */
+const DMG = new Float64Array(7);
+function dmgAt(f: NoiseField, x: number, y: number): Float64Array {
+  const fx = Math.max(0, Math.min(f.cols - 1, (x - f.x0) / f.step));
+  const fy = Math.max(0, Math.min(f.rows - 1, (y - f.y0) / f.step));
+  const ix = Math.floor(fx), iy = Math.floor(fy);
+  const jx = Math.min(f.cols - 1, ix + 1), jy = Math.min(f.rows - 1, iy + 1);
+  const tx = fx - ix, ty = fy - iy;
+  const d = f.data, c = f.cols;
+  const p00 = (iy * c + ix) * 7, p10 = (iy * c + jx) * 7, p01 = (jy * c + ix) * 7, p11 = (jy * c + jx) * 7;
+  for (let k = 0; k < 7; k++) {
+    const a = d[p00 + k]! + (d[p10 + k]! - d[p00 + k]!) * tx;
+    const b = d[p01 + k]! + (d[p11 + k]! - d[p01 + k]!) * tx;
+    DMG[k] = a + (b - a) * ty;
+  }
+  return DMG;
+}
 
 /** Soft clamp to `cap` over the last `knee` px: the outline eases into the
  *  canvas margin instead of flat-topping against it — a hard min leaves
@@ -399,6 +440,9 @@ function voroAt(x: number, y: number, seed: number): typeof VORO {
   let d1 = 1e9;
   let d2 = 1e9;
   let id = 0;
+  // The own cell and its 24 neighbours: a 3x3 search clips the Worley cells
+  // along their borders and changes the crust texture, so the look stays as
+  // the owner tuned it (the 25 cells are cheap next to the crust band).
   for (let j = yi - 2; j <= yi + 2; j++) {
     for (let i = xi - 2; i <= xi + 2; i++) {
       const dx = x - (i + cellUnit(i, j, seed));
@@ -417,6 +461,33 @@ function voroAt(x: number, y: number, seed: number): typeof VORO {
   VORO.d2 = Math.sqrt(d2);
   VORO.id = id;
   return VORO;
+}
+
+/** Nearest feature point only, searched in the 3x3 own-and-adjacent cells:
+ *  exact whenever the nearest point is within 1 cell unit — anything farther
+ *  sits outside the window by definition — which covers every threshold the
+ *  soot applies (flecks have d1 < 0.26). The scorch and damage rings run this
+ *  per pixel; the 25-cell search there was wasted. */
+const NEAR = { d1: 0, id: 0 };
+function voroNear(x: number, y: number, seed: number): typeof NEAR {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  let d1 = 1e9;
+  let id = 0;
+  for (let j = yi - 1; j <= yi + 1; j++) {
+    for (let i = xi - 1; i <= xi + 1; i++) {
+      const dx = x - (i + cellUnit(i, j, seed));
+      const dy = y - (j + cellUnit(i, j, seed ^ 0x68bc21eb));
+      const d = dx * dx + dy * dy;
+      if (d < d1) {
+        d1 = d;
+        id = cellUnit(i, j, seed ^ 0x5bd1e995);
+      }
+    }
+  }
+  NEAR.d1 = Math.sqrt(d1);
+  NEAR.id = id;
+  return NEAR;
 }
 
 /** Cracked char surface at one pixel (vision review round 6): two Voronoi
@@ -455,7 +526,7 @@ function charSurface(x: number, y: number, b: Blob): typeof CHAR {
 function sootAt(x: number, y: number, b: Blob, u: number): number {
   const near = Math.max(0, 1 - u);
   const far = u > 1.5; // beyond the scorch: far fewer, fainter specks
-  const v = voroAt(x * b.invSoot, y * b.invSoot, b.seed + 6101);
+  const v = voroNear(x * b.invSoot, y * b.invSoot, b.seed + 6101);
   if (v.id > (far ? 0.82 : 0.6) && v.d1 < 0.12 + 0.14 * v.id) return (0.24 + 0.32 * v.id) * (0.45 + 0.55 * near) * (far ? 0.65 : 1);
   return valueNoise(x * 0.55, y * 0.55, b.seed + 6203) > (far ? 0.986 : 0.92) - 0.03 * near ? (far ? 0.2 : 0.26) : 0;
 }
@@ -504,10 +575,12 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   if (cw <= 0 || ch <= 0) return;
   const masks = patchesOf(c);
   if (masks.length === 0) return; // unreachable: the core always has a block
-  const [dr, dg, db, da] = backdropRgba(a.backdrop);
+  const [dr, dg, db, da] = DARK;
   const n = cw * ch;
-  const D = new Float32Array(n);
-  const sd = new Float32Array(n); // the brush base's signed distance, rebuilt per patch
+  // the brush base's scratch fields, built only for painted regions: a rect
+  // render never reads them, and two full-canvas Float32Arrays are real time
+  const D: Float32Array | null = c.hide !== null ? new Float32Array(n) : null;
+  const sd: Float32Array | null = c.hide !== null ? new Float32Array(n) : null; // the brush base's signed distance, rebuilt per patch
   const unionHole = new Uint8Array(n);
   const claim = new Uint8Array(n);
 
@@ -816,9 +889,9 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
 
   /** Load one patch's field into the shared buffers (both phases need it). */
   const loadField = (p: Patch): void => {
-    if (p.polar) return;
+    if (p.polar || D === null || sd === null) return;
     blockDistance(D, cw, ch, c, canvas, p);
-    smoothBase(D, p.sd!, cw, ch, baseOff, blurR, p.bayAmp, p.invBay, p.seed);
+    smoothBase(D, sd, cw, ch, baseOff, blurR, p.bayAmp, p.invBay, p.seed);
   };
 
   /** Signed px distance from a blob's hole edge (<= 0 inside the hole). */
@@ -843,7 +916,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     }
     const dx = x - b.cx;
     const dy = y - b.cy;
-    const R = Math.hypot(dx, dy) || 1e-3;
+    const R = Math.sqrt(dx * dx + dy * dy) || 1e-3;
     // per-bin interpolation; both endpoints of every bin sit at or above the
     // containment floor, and the blend is linear, so the interpolation cannot
     // dip below the interpolated floor (coverage stays exact)
@@ -895,12 +968,11 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     return last;
   };
   const drawFlaps = (p: Patch, b: Blob, dMap: Float32Array, x0: number, y0: number, bw: number, bh: number): void => {
-    // Transparent keeps every alpha-0 pixel paper-coloured, so a flap can never
-    // be drawn there; small brush holes stay flap-free too (a near-hole-sized
+    // small brush holes stay flap-free too (a near-hole-sized
     // tongue can pinch the outline into crumbs the blockiness test rejects)
     // at the smallest Spread the hole is a small inset fill inside the crust:
     // a flap would be proportionally huge and can pinch off pieces of it
-    if (da === 0 || b.reach < 26 || p.k < 0.35 || (!p.polar && b.reach < 120)) return;
+    if (b.reach < 26 || p.k < 0.35 || (!p.polar && b.reach < 120)) return;
     const pr = (k: number): number => cellUnit(k + 1, 31337, b.seed);
     const halfW = Math.max(1, (p.bx1 - p.bx0) / 2);
     const halfH = Math.max(1, (p.by1 - p.by0) / 2);
@@ -1013,15 +1085,45 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
 
   // phase 1: the exact union of all holes (mains and secondaries), so one
   // blob's rim, scorch or halo can never tint another blob's hole (coverage:
-  // those pixels must stay the exact backdrop colour)
+  // those pixels must stay the exact backdrop colour). Each blob's sampled
+  // fields are built once here and shared with drawBlob; the union marks the
+  // hole from the field plus the exact edge band, which is bit-identical to
+  // the per-pixel distAt walk it replaces (the field error is under 1 px, the
+  // exact band is never under 14.5 px).
+  const fieldsOf = new Map<Blob, { rimField: NoiseField; endField: NoiseField; distField: NoiseField; warpField: NoiseField; csField: NoiseField; gsField: NoiseField; meltField: NoiseField; exactBand: number; cutD: number }>();
   for (const p of patches) {
     loadField(p);
     for (const b of [p.main, ...p.secs]) {
-      const [x0, y0, x1, y1] = bandOf(b, p, b.reach);
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const i = y * cw + x;
-          if (distAt(x, y, i, p, b) <= 0) unionHole[i] = 1;
+      const reach = b.reach + 2.05 * b.rimW + 1.65 * b.scorchBand + b.haloBand + b.damageBand + 2;
+      const [x0, y0, x1, y1] = bandOf(b, p, reach);
+      if (x1 <= x0 || y1 <= y0) continue;
+      const rimField = noiseField(x0, y0, x1, y1, 4, (x, y) => rimWidth(x, y, b));
+      const endField = noiseField(x0, y0, x1, y1, 4, (x, y) => scorchEnd(x, y, b, rimWidth(x, y, b)));
+      // the signed distance is smooth away from the edge: sample it at 4 px,
+      // exact distAt calls happen only in the hole/char band (drawBlob).
+      const distField = noiseField(x0, y0, x1, y1, 4, (x, y) => {
+        const xx = Math.min(x1 - 1, x), yy = Math.min(y1 - 1, y);
+        return distAt(xx, yy, yy * cw + xx, p, b);
+      });
+      // the scorch ramp's warp and colour hints, and the melt reach: all vary
+      // over the scorch scale (tens of px), so they sample on the same grid
+      const warpField = noiseField(x0, y0, x1, y1, 4, (x, y) => valueNoise(x * b.invD, y * b.invD, b.seed + 606));
+      const csField = noiseField(x0, y0, x1, y1, 4, (x, y) => valueNoise(x * b.invD, y * b.invD, b.seed + 777));
+      const gsField = noiseField(x0, y0, x1, y1, 4, (x, y) => valueNoise(x * b.invD2, y * b.invD2, b.seed + 888));
+      const meltField = noiseField(x0, y0, x1, y1, 4, (x, y) => valueNoise(x * b.invSc * 0.8 + 11, y * b.invSc * 0.8 - 7, b.seed + 333));
+      // rimWidthAt's ceiling; the owner's coverage and outline rules live
+      // inside this band, outside it the fields drive only wide shading
+      const exactBand = Math.max(6.5, 1.57 * b.rimW) + 8;
+      // past the outermost zone nothing is drawn: cut the band rect's corners
+      const cutD = 2.05 * b.rimW + 1.65 * b.scorchBand + b.haloBand + b.damageBand + 2.5;
+      fieldsOf.set(b, { rimField, endField, distField, warpField, csField, gsField, meltField, exactBand, cutD });
+      // same rect the exact walk used: the hole's own extent, never the zones
+      const [hx0, hy0, hx1, hy1] = bandOf(b, p, b.reach);
+      for (let y = hy0; y < hy1; y++) {
+        for (let x = hx0; x < hx1; x++) {
+          const ds = fieldAt(distField, x, y);
+          const d = Math.abs(ds) < exactBand ? distAt(x, y, y * cw + x, p, b) : ds;
+          if (d <= 0) unionHole[y * cw + x] = 1;
         }
       }
     }
@@ -1029,23 +1131,31 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
 
   /** Draw one blob's zones: hole backdrop + rim/melt height, shade, then the
    *  colour passes. Band-local buffers: secondaries shade over a tiny band
-   *  instead of the whole canvas. */
+   *  instead of the whole canvas. The sampled fields come from the union phase
+   *  (fieldsOf): each blob builds them exactly once, and the exact band keeps
+   *  the hole and char crust pixel-exact where the owner's rules measure
+   *  them; past cutD nothing is drawn, so the band rect's corners are cut
+   *  before any field read (skipped pixels leave dMap at 0, which pass 2
+   *  treats as the hole it never paints). */
   const drawBlob = (p: Patch, b: Blob): void => {
     const reach = b.reach + 2.05 * b.rimW + 1.65 * b.scorchBand + b.haloBand + b.damageBand + 2;
     const [x0, y0, x1, y1] = bandOf(b, p, reach);
     const bw = x1 - x0;
     const bh = y1 - y0;
     if (bw <= 0 || bh <= 0) return;
-    const dMap = new Float32Array(bw * bh);
-    const hMap = new Float32Array(bw * bh);
-    const cLift = new Float32Array(bw * bh); // char cell lift, for the colour pass
-    const cCrack = new Float32Array(bw * bh); // char crack amount
-    const charMask = new Uint8Array(bw * bh); // where the crust was painted
-    // the melted-emulsion stretch ends inside the scorch band, per pixel
-    const mMap = b.melt ? new Float32Array(bw * bh) : null; // melt end, 0 = not in the melt
-    const bMap = b.melt ? new Float32Array(bw * bh) : null; // blister dome, negative = popped
-    const bubH = b.damageBand >= 20 ? new Float32Array(bw * bh) : null; // damage blister height, for its own softer light
+    const { rimField, endField, distField, warpField, csField, gsField, meltField, exactBand, cutD } = fieldsOf.get(b)!;
+    // one pooled allocation for the band's scratch maps (subarray views share
+    // it): dMap, hMap, cLift, cCrack, mMap, bMap, bubH, then charMask
     const bnSz = bw * bh;
+    const pool = new Float32Array(bnSz * 8);
+    const dMap = pool.subarray(0, bnSz);
+    const hMap = pool.subarray(bnSz, bnSz * 2);
+    const cLift = pool.subarray(bnSz * 2, bnSz * 3); // char cell lift, for the colour pass
+    const cCrack = pool.subarray(bnSz * 3, bnSz * 4); // char crack amount
+    const mMap = b.melt ? pool.subarray(bnSz * 4, bnSz * 5) : null; // melt end, 0 = not in the melt
+    const bMap = b.melt ? pool.subarray(bnSz * 5, bnSz * 6) : null; // blister dome, negative = popped
+    const bubH = b.damageBand >= 20 ? pool.subarray(bnSz * 6, bnSz * 7) : null; // damage blister height, for its own softer light
+    const charMask = new Uint8Array(bnSz); // where the crust was painted
     // mid-photo canvas sides: the stain thins to nothing before them (a tint
     // clipped at the canvas border reads as a straight cut); image-clipped
     // sides may be crossed — the burn runs off the photo
@@ -1065,7 +1175,9 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       for (let x = x0; x < x1; x++) {
         const li = (y - y0) * bw + (x - x0);
         const i = y * cw + x;
-        const d = distAt(x, y, i, p, b);
+        const ds = fieldAt(distField, x, y);
+        if (ds > cutD) continue;
+        const d = Math.abs(ds) < exactBand ? distAt(x, y, i, p, b) : ds;
         dMap[li] = d;
         if (d <= 0) {
           const q = i * 4;
@@ -1075,7 +1187,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           o.data[q + 3] = da;
           continue;
         }
-        const rw = rimWidth(x, y, b);
+        const rw = d <= exactBand ? rimWidth(x, y, b) : fieldAt(rimField, x, y);
         if (d <= rw) {
           // cracked, crumbly char crust: lifted Voronoi cells with thin
           // shadowed cracks, no round blisters (round 6)
@@ -1085,11 +1197,12 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           cCrack[li] = s.crack;
           continue;
         }
-        const end = scorchEnd(x, y, b, rw);
+        const end = fieldAt(endField, x, y);
         // the melt stretch: reach varies a lot around the hole (owner), wider
-        // on the smoke side
-        if (b.melt) {
-          const meltEnd = rw + (end - rw) * (0.45 + 0.5 * valueNoise(x * b.invSc * 0.8 + 11, y * b.invSc * 0.8 - 7, b.seed + 333));
+        // on the smoke side; meltEnd < end always, so the gate skips the
+        // meltEnd noise past the scorch
+        if (b.melt && d <= end) {
+          const meltEnd = rw + (end - rw) * (0.45 + 0.5 * fieldAt(meltField, x, y));
           if (d <= meltEnd) {
             mMap![li] = meltEnd;
             const fo = smooth01(1 - (d - rw) / (meltEnd - rw));
@@ -1193,6 +1306,68 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     // field, so a steep little dome is a gentle highlight, not a white egg
     const bubLit = bubH !== null ? shade(bubH, bw, bh, 1.15) : null;
 
+    // Wide heat damage is low-frequency: every factor the zone paints varies
+    // over tens of px (all its inputs are coarse noise), so they are combined
+    // once per 4-px grid point — fall, the three stain factors, the colour
+    // hints and the mask — and bilinearly shared per pixel with one read.
+    // Per pixel only the ramps (cut, fade), the grain, the far soot, the
+    // blister relief and the photo blend remain.
+    const dmgF: NoiseField | null = b.damageBand > 0 ? (() => {
+      const cols = Math.ceil((x1 - x0) / 4) + 1;
+      const rows = Math.ceil((y1 - y0) / 4) + 1;
+      const data = new Float32Array(cols * rows * 7);
+      for (let j = 0; j < rows; j++) {
+        const gy = Math.min(y1 - 1, y0 + j * 4);
+        for (let i = 0; i < cols; i++) {
+          const gx = Math.min(x1 - 1, x0 + i * 4);
+          // grid points of distField/endField are exact (sampled with distAt)
+          const d = fieldAt(distField, gx, gy);
+          const end = fieldAt(endField, gx, gy);
+          const dx = gx - b.cx, dy = gy - b.cy;
+          const R = Math.sqrt(dx * dx + dy * dy) || 1e-3;
+          const side = Math.max(0, (dx * b.upX + dy * b.upY) / R);
+          // irregular outer boundary, reaching further on the smoke side
+          const q = (d - end) / b.damageBand / (0.62 + 0.55 * side)
+            + 0.45 * (fbm(gx * b.invDmg * 1.4, gy * b.invDmg * 1.4, b.seed + 811, 2) - 0.5)
+            + 0.22 * (valueNoise(gx * b.invDmg * 6.1, gy * b.invDmg * 6.1, b.seed + 813) - 0.5);
+          const fall = q >= 1 ? 0 : smooth01(1 - Math.max(0, q));
+          // blotches, not a ring: big clean gaps between the stained patches
+          const patch = smooth01((fbm(gx * b.invDmg, gy * b.invDmg, b.seed + 803, 3) - 0.18) / 0.5);
+          // a finer mottle on top of the big blotches: dirt, not an airbrush
+          const tex = fbm(gx * b.invDmg * 3.4 + 4.3, gy * b.invDmg * 3.4 - 8.9, b.seed + 805, 2);
+          const sideW = 0.5 + 0.7 * side; // the smoke side is the damaged side
+          const greyMix = smooth01((valueNoise(gx * b.invDmg * 2.3 + 5.1, gy * b.invDmg * 2.3 - 3.7, b.seed + 827) - 0.52) / 0.24);
+          const brownMix = smooth01((valueNoise(gx * b.invDmg * 1.3 + 2.7, gy * b.invDmg * 1.3 - 6.3, b.seed + 829) - 0.56) / 0.22);
+          const cs = valueNoise(gx * b.invDmg * 1.9, gy * b.invDmg * 1.9, b.seed + 777);
+          const base = (j * cols + i) * 7;
+          data[base] = fall;
+          data[base + 1] = 0.45 * fall * sideW * (0.22 + 0.78 * patch) * (0.55 + 0.85 * tex);
+          data[base + 2] = 0.24 * fall * sideW * brownMix * (0.5 + 0.8 * tex);
+          data[base + 3] = 0.15 * fall * sideW * greyMix * (0.6 + 0.6 * tex);
+          data[base + 4] = smooth01((cs - 0.68) / 0.16) * fall * 0.45;
+          data[base + 5] = smooth01((0.32 - cs) / 0.16) * fall * 0.45;
+          data[base + 6] = fall * (0.16 + 0.84 * patch) * (0.5 + 0.9 * tex);
+        }
+      }
+      // Cells whose four corner grid points all have fall = 0 can never
+      // paint (bilinear of zeros): most of the outer ring is rejected there,
+      // so this flag lets the per-pixel pass skip them before any read.
+      // Each nonzero point marks the four cells that bilinearly read it.
+      const dflags = new Uint8Array(cols * rows);
+      for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+          if (data[(j * cols + i) * 7]! <= 0) continue;
+          for (let dj = -1; dj <= 0; dj++) {
+            for (let di = -1; di <= 0; di++) {
+              const a = i + di, bb = j + dj;
+              if (a >= 0 && bb >= 0 && a < cols && bb < rows) dflags[bb * cols + a] = 1;
+            }
+          }
+        }
+      }
+      return { data, cols, rows, x0, y0, step: 4, flags: dflags };
+    })() : null;
+
     // snapshot after pass 1 (holes punched): the melt warp reads it, so the
     // photo slides a few px without dragging anything pass-2 wrote
     let snap: Uint8ClampedArray | null = null;
@@ -1212,7 +1387,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         const d = dMap[li];
         if (d <= 0) continue; // hole written in pass 1
         const q = i * 4;
-        const rw = rimWidth(x, y, b);
+        const rw = d <= exactBand ? rimWidth(x, y, b) : fieldAt(rimField, x, y);
         if (d <= rw) {
           if (unionHole[i] === 1) continue; // a neighbouring blob's hole keeps its backdrop
           const fade = edgeFade(x, y, cw, ch);
@@ -1247,7 +1422,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         }
         // the scorch reaches further where the heat did: noisy band width,
         // wider on the seeded smoke side, thinned before a mid-photo canvas side
-        let end = scorchEnd(x, y, b, rw);
+        let end = fieldAt(endField, x, y);
         if (mL) end = Math.min(end, x - 3);
         if (mR) end = Math.min(end, cw - 4 - x);
         if (mT) end = Math.min(end, y - 3);
@@ -1266,7 +1441,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
             if (wamp > 0.05) {
               const dx = x - b.cx;
               const dy = y - b.cy;
-              const R = Math.hypot(dx, dy) || 1e-3;
+              const R = Math.sqrt(dx * dx + dy * dy) || 1e-3;
               const ox = Math.round(((dx / R) * 0.75 + (fbm(x * b.invW, y * b.invW, b.seed + 41, 2) - 0.5) * 1.3) * wamp);
               const oy = Math.round(((dy / R) * 0.75 + (fbm(x * b.invW + 7.7, y * b.invW - 3.1, b.seed + 97, 2) - 0.5) * 1.3) * wamp);
               const sx = Math.min(bw - 1, Math.max(0, x - x0 + ox));
@@ -1309,7 +1484,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           // the heat stain: a blotch-warped walk down the warm ramp, blended
           // toward the target colour (lightens dark subjects, browns light ones)
           let u = (d - rw) / (end - rw);
-          u += 0.22 * (valueNoise(x * b.invD, y * b.invD, b.seed + 606) - 0.5);
+          u += 0.22 * (fieldAt(warpField, x, y) - 0.5);
           if (u < 0) u = 0;
           else if (u > 1) u = 1;
           let s0: number, s1: number, fu: number;
@@ -1336,10 +1511,10 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           }
           // blotchy colour shifts on top: magenta/cyan hints near the rim,
           // desaturated grey-brown patches
-          const cs = valueNoise(x * b.invD, y * b.invD, b.seed + 777);
+          const cs = fieldAt(csField, x, y);
           const mS = smooth01((cs - 0.62) / 0.2) * (1 - u);
           const cS = smooth01((0.38 - cs) / 0.2) * (1 - u);
-          const gS = smooth01((valueNoise(x * b.invD2, y * b.invD2, b.seed + 888) - 0.6) / 0.25) * 0.7 * fade;
+          const gS = smooth01((fieldAt(gsField, x, y) - 0.6) / 0.25) * 0.7 * fade;
           if (mS > 0 || cS > 0 || gS > 0) {
             const lum = 0.35 * o.data[q]! + 0.5 * o.data[q + 1]! + 0.15 * o.data[q + 2]!;
             for (let ch2 = 0; ch2 < 3; ch2++) {
@@ -1363,6 +1538,11 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         // far past the scorch, so the burn sits in the photo instead of on it
         if (b.damageBand > 0 && d > end && d <= end + b.damageBand) {
           if (unionHole[i] === 1 || claim[i] === 1) continue;
+          // zero-fall cells (outside the noisy boundary) paint nothing: skip
+          // them before any field read — blisters are exempt, their relief
+          // reaches past the boundary
+          const hasBub = bMap !== null && bMap[li] !== 0;
+          if (!hasBub && dmgF!.flags![Math.min(dmgF!.rows - 1, ((y - dmgF!.y0) / 4) | 0) * dmgF!.cols + Math.min(dmgF!.cols - 1, ((x - dmgF!.x0) / 4) | 0)] === 0) continue;
           const fade = edgeFade(x, y, cw, ch);
           if (fade <= 0) continue;
           // stop the zone softly before a mid-photo canvas side (never a line)
@@ -1373,37 +1553,21 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           if (mB) cut = Math.min(cut, (ch - 1 - y - 2) / 30);
           if (cut <= 0) continue;
           cut = Math.min(1, cut);
-          const dx = x - b.cx;
-          const dy = y - b.cy;
-          const R = Math.hypot(dx, dy) || 1e-3;
-          const side = Math.max(0, (dx * b.upX + dy * b.upY) / R);
-          const q0 = (d - end) / b.damageBand;
-          // irregular outer boundary, reaching further on the smoke side
-          const nEdge = fbm(x * b.invDmg * 1.4, y * b.invDmg * 1.4, b.seed + 811, 2);
-          const nEdge2 = valueNoise(x * b.invDmg * 6.1, y * b.invDmg * 6.1, b.seed + 813);
-          const q = q0 / (0.62 + 0.55 * side) + 0.45 * (nEdge - 0.5) + 0.22 * (nEdge2 - 0.5);
-          if (q >= 1) continue;
-          const fall = smooth01(1 - Math.max(0, q));
-          // blotches, not a ring: big clean gaps between the stained patches
-          const blot = fbm(x * b.invDmg, y * b.invDmg, b.seed + 803, 3);
-          const patch = smooth01((blot - 0.18) / 0.5);
-          // a finer mottle on top of the big blotches: dirt, not an airbrush
-          const tex = fbm(x * b.invDmg * 3.4 + 4.3, y * b.invDmg * 3.4 - 8.9, b.seed + 805, 2);
-          const str = 0.52 * fall * (0.16 + 0.84 * patch) * (0.5 + 0.9 * tex) * cut * fade;
-          const hasBub = bMap !== null && bMap[li] !== 0;
+          // every smooth factor comes from the 4-px grid: [fall, stain, brown,
+          // grey, magenta, cyan, mask]; fall = 0 past the irregular boundary
+          const g = dmgAt(dmgF!, x, y);
+          const fall = g[0]!;
+          const str = 0.52 * g[6]! * cut * fade;
           if (str <= 0.002 && !hasBub) continue;
           const qd = i * 4;
           // three overlaid stains give the damage structure: a warm yellow
           // lift (yellows paper, lifts dark skin), darker brown patches, and
-          // desaturated grey-brown patches, each on its own blotch mask
-          const greyMix = smooth01((valueNoise(x * b.invDmg * 2.3 + 5.1, y * b.invDmg * 2.3 - 3.7, b.seed + 827) - 0.52) / 0.24);
-          const brownMix = smooth01((valueNoise(x * b.invDmg * 1.3 + 2.7, y * b.invDmg * 1.3 - 6.3, b.seed + 829) - 0.56) / 0.22);
-          const sideW = 0.5 + 0.7 * side; // the smoke side is the damaged side
+          // desaturated grey-brown patches, each on its own blotch mask;
           // a fine grain keeps the stain from reading as an airbrushed smudge
-          const grain = 0.85 + 0.3 * valueNoise(x * 0.55 + 1.7, y * 0.55 - 4.1, b.seed + 807);
-          const stain = 0.45 * fall * sideW * (0.22 + 0.78 * patch) * (0.55 + 0.85 * tex) * grain * cut * fade;
-          const brown = 0.24 * fall * sideW * brownMix * (0.5 + 0.8 * tex) * cut * fade;
-          const greyS = 0.15 * fall * sideW * greyMix * (0.6 + 0.6 * tex) * cut * fade;
+          const grain = 0.85 + 0.3 * cellUnit(x | 0, y | 0, b.seed + 807);
+          const stain = g[1]! * grain * cut * fade;
+          const brown = g[2]! * cut * fade;
+          const greyS = g[3]! * cut * fade;
           const lum = 0.35 * o.data[qd]! + 0.5 * o.data[qd + 1]! + 0.15 * o.data[qd + 2]!;
           for (let ch2 = 0; ch2 < 3; ch2++) {
             const target = ch2 === 0 ? 220 : ch2 === 1 ? 200 : 142;
@@ -1413,9 +1577,8 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
             o.data[qd + ch2] = v;
           }
           // a hint of magenta/cyan separation inside the stain
-          const cs = valueNoise(x * b.invDmg * 1.9, y * b.invDmg * 1.9, b.seed + 777);
-          const mS = smooth01((cs - 0.68) / 0.16) * fall * 0.45;
-          const cS = smooth01((0.32 - cs) / 0.16) * fall * 0.45;
+          const mS = g[4]!;
+          const cS = g[5]!;
           if (mS > 0 || cS > 0)
             for (let ch2 = 0; ch2 < 3; ch2++) o.data[qd + ch2] *= 1 + mS * MAGENTA[ch2] + cS * CYAN[ch2];
           // blisters: shaded relief, popped ones dark in the middle
@@ -1439,8 +1602,10 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
               o.data[qd + 2] *= cg;
             }
           }
-          // fainter soot out here too
-          const so2 = sootAt(x, y, b, 2.2 + q0) * fall * 0.7;
+          // the voro flecks of the far soot are stamped after the whole band
+          // (drawFarSoot below); its faint 1-px white-noise dust stays here,
+          // it has no grid
+          const so2 = valueNoise(x * 0.55, y * 0.55, b.seed + 6203) > 0.986 ? 0.2 * 0.45 * 0.65 * fall * 0.7 : 0;
           if (so2 > 0) {
             const cg = 1 - so2;
             o.data[qd] *= cg;
@@ -1454,6 +1619,56 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           const t = (1 - (d - end) / b.haloBand) * edgeFade(x, y, cw, ch);
           if (t <= 0) continue;
           for (let ch2 = 0; ch2 < 3; ch2++) o.data[q + ch2] *= 1 + t * WARM[ch2];
+        }
+      }
+    }
+
+    // Far soot, rasterized: 1-4 px flecks at the soot Voronoi points past the
+    // scorch, a constant value each — roughly one cell in five makes one, so
+    // walk the cells and stamp the few discs instead of searching Voronoi per
+    // pixel. Each disc keeps the damage block's gates (past the scorch,
+    // inside the noisy boundary, not a hole or a claim, fade > 0) and
+    // composes after the stains, exactly where the per-pixel version did.
+    // shortcut: rare corner pixels whose true nearest point sits in another
+    // cell keep this cell's fleck — sub-2 px crescents on sparse specks.
+    if (dmgF !== null) {
+      const inv = b.invSoot;
+      const s6 = b.seed + 6101;
+      const ci0 = Math.max(0, Math.floor((x0 - 1) * inv));
+      const ci1 = Math.ceil(x1 * inv);
+      const cj0 = Math.max(0, Math.floor((y0 - 1) * inv));
+      const cj1 = Math.ceil(y1 * inv);
+      for (let cj = cj0; cj < cj1; cj++) {
+        for (let ci = ci0; ci < ci1; ci++) {
+          const id = cellUnit(ci, cj, s6 ^ 0x5bd1e995);
+          if (id <= 0.82) continue; // this cell's point makes no fleck
+          const rad = (0.12 + 0.14 * id) / inv; // fleck radius in px
+          const pxc = (ci + cellUnit(ci, cj, s6)) / inv;
+          const pyc = (cj + cellUnit(ci, cj, s6 ^ 0x68bc21eb)) / inv;
+          const so = (0.24 + 0.32 * id) * 0.45 * 0.65 * 0.7; // near = 0 out here; fall × 0.7 per pixel
+          const gy0 = Math.max(y0, Math.floor(pyc - rad));
+          const gy1 = Math.min(y1, Math.ceil(pyc + rad) + 1);
+          const gx0 = Math.max(x0, Math.floor(pxc - rad));
+          const gx1 = Math.min(x1, Math.ceil(pxc + rad) + 1);
+          for (let y = gy0; y < gy1; y++) {
+            for (let x = gx0; x < gx1; x++) {
+              const ddx = x - pxc, ddy = y - pyc;
+              if (ddx * ddx + ddy * ddy > rad * rad) continue;
+              const i = y * cw + x;
+              if (unionHole[i] === 1 || claim[i] === 1) continue;
+              const li = (y - y0) * bw + (x - x0);
+              const end = fieldAt(endField, x, y);
+              if (dMap[li]! <= end || dMap[li]! > end + b.damageBand) continue;
+              if (edgeFade(x, y, cw, ch) <= 0) continue;
+              const fall = dmgAt(dmgF, x, y)[0]!;
+              if (fall <= 0) continue;
+              const cg = 1 - so * fall;
+              const qd = i * 4;
+              o.data[qd] *= cg;
+              o.data[qd + 1] *= cg;
+              o.data[qd + 2] *= cg;
+            }
+          }
         }
       }
     }

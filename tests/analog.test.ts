@@ -11,7 +11,6 @@ import {
   MCU,
   type AnalogEffect,
   type AnalogSettings,
-  type Backdrop,
   type BrushRegion,
   type Core,
   type RectRegion,
@@ -65,13 +64,11 @@ function expectDetailIndependent(source: Img, regions: Region[], perturb: (img: 
   expect(renderAll(perturbed, regions, s).image.data).toEqual(ref.data);
 }
 
-// analog settings combos: every backdrop × every slider at {0,1} (plan matrix)
+// analog settings combos: every slider at {0,1} (plan matrix, Dark only)
 const ANALOG: { a: AnalogSettings; label: string }[] = [];
-for (const backdrop of ['white', 'dark', 'transparent'] as const) {
-  ANALOG.push({ a: { ...ANALOG_DEFAULTS, backdrop }, label: `${backdrop} defaults` });
-  for (const key of ['burnSize', 'burnRim', 'tearRough', 'tearPaper', 'scratchViolence', 'scratchWidth', 'scratchSpread'] as const)
-    for (const v of [0, 1] as const) ANALOG.push({ a: { ...ANALOG_DEFAULTS, backdrop, [key]: v }, label: `${backdrop} ${key} ${v}` });
-}
+ANALOG.push({ a: { ...ANALOG_DEFAULTS }, label: 'defaults' });
+for (const key of ['burnSize', 'burnRim', 'tearRough', 'tearPaper', 'scratchViolence', 'scratchWidth', 'scratchSpread'] as const)
+  for (const v of [0, 1] as const) ANALOG.push({ a: { ...ANALOG_DEFAULTS, [key]: v }, label: `${key} ${v}` });
 
 // matrix M = effect × seed × region × analog combo (plan Task 1 Step 6);
 // the effect branches are empty until Tasks 3-5, so this harness runs now and
@@ -166,9 +163,7 @@ describe('analog fuzz', () => {
     const Hf = 247;
     for (let n = 0; n < 200; n++) {
       const region = randomRegion(rng, Wf, Hf);
-      const backdrops: Backdrop[] = ['white', 'dark', 'transparent'];
       const a: AnalogSettings = {
-        backdrop: backdrops[rng.randrange(3)]!,
         burnSize: rng.random(),
         burnRim: rng.random(),
         tearRough: rng.random(),
@@ -192,7 +187,7 @@ describe('analog fuzz', () => {
 });
 
 describe('analog edges (Review Focus 2)', () => {
-  const s: Settings = { ...DEFAULTS, technique: 'analog', seed: 9, analog: { ...ANALOG_DEFAULTS, backdrop: 'transparent' } };
+  const s: Settings = { ...DEFAULTS, technique: 'analog', seed: 9, analog: { ...ANALOG_DEFAULTS } };
   const CASES: RectRegion[] = [
     { id: 1, kind: 'rect', x: 100, y: 100, w: 5, h: 5, analog: 'burn' }, // a 1x1-block box
     { id: 1, kind: 'rect', x: -30, y: -30, w: 60, h: 60, analog: 'scratch' }, // past the top-left corner

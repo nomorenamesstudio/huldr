@@ -81,20 +81,19 @@ describe('ANALOG_SLIDERS', () => {
     for (const spec of ANALOG_SLIDERS) {
       expect(clampSetting(spec, ANALOG_DEFAULTS[spec.key] ?? spec.default)).toBe(ANALOG_DEFAULTS[spec.key]);
     }
-    expect(ANALOG_DEFAULTS.backdrop).toBe('dark');
   });
 });
 
 describe('resetLook', () => {
   it("restores technique 'glitch' and a fresh copy of ANALOG_DEFAULTS (not shared)", () => {
-    const s: Settings = { ...DEFAULTS, technique: 'analog', analog: { ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize: 1, scratchWidth: 0 } };
+    const s: Settings = { ...DEFAULTS, technique: 'analog', analog: { ...ANALOG_DEFAULTS, burnSize: 1, scratchWidth: 0 } };
     resetLook(s);
     expect(s.technique).toBe('glitch');
     expect(s.analog).toEqual(ANALOG_DEFAULTS);
     expect(s.analog).not.toBe(ANALOG_DEFAULTS);
     // mutating the restored copy never pollutes ANALOG_DEFAULTS or a later reset
     s.analog!.burnSize = 0;
-    s.analog!.backdrop = 'transparent';
+    s.analog!.tearPaper = 1;
     expect(ANALOG_DEFAULTS.burnSize).toBe(0.5);
     resetLook(s);
     expect(s.analog).toEqual(ANALOG_DEFAULTS);

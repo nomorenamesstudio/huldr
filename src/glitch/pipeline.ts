@@ -10,8 +10,7 @@ import { erase } from './erase.ts';
 import { boxDownscale, nearestUpscale } from './resample.ts';
 import { scramble } from './scramble.ts';
 import { shapeMask, shapeOf, shapeRect } from './shape.ts';
-import { applyAnalog } from '../analog/apply.ts';
-import { sanitizeAnalog } from '../analog/sanitize.ts';
+import { applyAnalog, sanitizeAnalog } from '../analog/apply.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**

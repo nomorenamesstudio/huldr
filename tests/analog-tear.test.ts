@@ -2,13 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Img, Rect } from '../src/img.ts';
 import { renderAll } from '../src/glitch/pipeline.ts';
 import { hidePixels } from '../src/analog/patches.ts';
-import { backdropRgba } from '../src/analog/backdrop.ts';
-import { MCU, type AnalogSettings, type Backdrop, type BrushRegion, type RectRegion, type Region } from '../src/types.ts';
+import { DARK } from '../src/analog/dark.ts';
+import { MCU, type AnalogSettings, type BrushRegion, type RectRegion, type Region } from '../src/types.ts';
 import { noisyImg } from './helpers.ts';
 
 const W = 320;
 const H = 240;
-const BACKDROPS: Backdrop[] = ['white', 'dark', 'transparent'];
 
 // rect + brush with two 8-connected... two far-apart painted patches
 const RECT: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 60, analog: 'tear' };
@@ -21,7 +20,7 @@ const BRUSH: BrushRegion = (() => {
   return { id: 2, kind: 'brush', blocks, cols, rows, analog: 'tear' };
 })();
 
-const ANALOG_DEFAULTS_SAFE = { backdrop: 'white' as Backdrop, burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5 };
+const ANALOG_DEFAULTS_SAFE = { burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5 };
 
 function renderTear(src: Img, region: Region, seed: number, a: Partial<AnalogSettings>): { image: Img; dirty: Rect[] } {
   const analog: AnalogSettings = { ...ANALOG_DEFAULTS_SAFE, ...a };
@@ -31,30 +30,28 @@ function renderTear(src: Img, region: Region, seed: number, a: Partial<AnalogSet
 describe('tear coverage', () => {
   for (const seed of [1, 2, 3]) {
     for (const region of [RECT, BRUSH] as const) {
-      for (const backdrop of BACKDROPS) {
-        for (const tearRough of [0, 1] as const) {
-          it(`every hidePixels pixel equals backdropRgba(${backdrop}) (seed ${seed}, ${region.kind}, tearRough ${tearRough})`, () => {
-            const src = noisyImg(W, H, 31);
-            const { image } = renderTear(src, region, seed, { backdrop, tearRough });
-            const hide = hidePixels(region, W, H);
-            const [r, g, b, al] = backdropRgba(backdrop);
-            let checked = 0;
-            for (let i = 0; i < W * H; i++) {
-              if (hide[i] === 0) continue;
-              checked++;
-              const p = i * 4;
-              expect([image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]], `pixel ${i % W},${Math.floor(i / W)}`).toEqual([r, g, b, al]);
-            }
-            expect(checked).toBeGreaterThan(0);
-          });
-        }
+      for (const tearRough of [0, 1] as const) {
+        it(`every hidePixels pixel equals DARK (seed ${seed}, ${region.kind}, tearRough ${tearRough})`, () => {
+          const src = noisyImg(W, H, 31);
+          const { image } = renderTear(src, region, seed, { tearRough });
+          const hide = hidePixels(region, W, H);
+          const [r, g, b, al] = DARK;
+          let checked = 0;
+          for (let i = 0; i < W * H; i++) {
+            if (hide[i] === 0) continue;
+            checked++;
+            const p = i * 4;
+            expect([image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]], `pixel ${i % W},${Math.floor(i / W)}`).toEqual([r, g, b, al]);
+          }
+          expect(checked).toBeGreaterThan(0);
+        });
       }
     }
   }
 });
 
 describe('tear near an edge', () => {
-  const s: AnalogSettings = { ...ANALOG_DEFAULTS_SAFE, backdrop: 'transparent', tearRough: 0.5 };
+  const s: AnalogSettings = { ...ANALOG_DEFAULTS_SAFE, tearRough: 0.5 };
 
   function outsideDirtyDiffers(render: { image: Img; dirty: Rect[] }, source: Img): number {
     let bad = 0;
@@ -77,7 +74,7 @@ describe('tear near an edge', () => {
 
     // coverage holds
     const hide = hidePixels(region, W, H);
-    const [r, g, b, al] = backdropRgba(s.backdrop);
+    const [r, g, b, al] = DARK;
     for (let i = 0; i < W * H; i++) {
       if (hide[i] === 0) continue;
       const p = i * 4;
@@ -128,23 +125,21 @@ describe('Review Focus 4 — two far-apart patches', () => {
       for (let j = 12; j <= 14; j++) for (let i = 14; i <= 16; i++) blocks[j * cols + i] = 1; // far bottom-right patch
       return { id: 3, kind: 'brush', blocks, cols, rows, analog: 'tear' };
     })();
-    for (const backdrop of BACKDROPS) {
-      const { image } = renderTear(src, region, 5, { backdrop, tearRough: 1 });
-      // a pixel midway between the two patch centres is untouched
-      const c1x = 5 * MCU + 8;
-      const c1y = 5 * MCU + 8;
-      const c2x = 15 * MCU + 8;
-      const c2y = 13 * MCU + 8;
-      const mx = Math.floor((c1x + c2x) / 2);
-      const my = Math.floor((c1y + c2y) / 2);
-      const p = (my * W + mx) * 4;
-      expect([image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]], `midpoint (${mx},${my}) backdrop ${backdrop}`).toEqual([
-        src.data[p],
-        src.data[p + 1],
-        src.data[p + 2],
-        src.data[p + 3],
-      ]);
-    }
+    const { image } = renderTear(src, region, 5, { tearRough: 1 });
+    // a pixel midway between the two patch centres is untouched
+    const c1x = 5 * MCU + 8;
+    const c1y = 5 * MCU + 8;
+    const c2x = 15 * MCU + 8;
+    const c2y = 13 * MCU + 8;
+    const mx = Math.floor((c1x + c2x) / 2);
+    const my = Math.floor((c1y + c2y) / 2);
+    const p = (my * W + mx) * 4;
+    expect([image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]], `midpoint (${mx},${my})`).toEqual([
+      src.data[p],
+      src.data[p + 1],
+      src.data[p + 2],
+      src.data[p + 3],
+    ]);
   });
 });
 
@@ -169,11 +164,11 @@ describe('canvas-edge rule (lead)', () => {
     { name: 'top-left corner', region: { id: 1, kind: 'rect', x: 0, y: 0, w: 60, h: 60, analog: 'tear' } },
   ];
 
-  for (const backdrop of BACKDROPS) {
-    for (const { name, region } of CASES) {
-      it(`no backdrop pixel on a non-image canvas border (${name}, ${backdrop})`, () => {
-        const { image, dirty } = renderAll(flat, [region], { technique: 'analog', seed: 5, analog: { ...ANALOG_DEFAULTS_SAFE, backdrop }, intensity: 0.7, bleed: 1, jag: 2, scramble: true, scale: 1, colour: 'auto' });
-        const [r, g, b, a] = backdropRgba(backdrop);
+  for (const { name, region } of CASES) {
+    {
+      it(`no hole pixel on a non-image canvas border (${name})`, () => {
+        const { image, dirty } = renderAll(flat, [region], { technique: 'analog', seed: 5, analog: { ...ANALOG_DEFAULTS_SAFE }, intensity: 0.7, bleed: 1, jag: 2, scramble: true, scale: 1, colour: 'auto' });
+        const [r, g, b, a] = DARK;
         const r0 = dirty[0]!;
         const cw = r0.x1 - r0.x0;
         const chh = r0.y1 - r0.y0;
@@ -211,7 +206,7 @@ describe('the white band exists', () => {
   for (const seed of [1, 2, 3]) {
     for (const tearRough of [0, 1] as const) {
       it(`paper pixels outside the hide area (seed ${seed}, tearRough ${tearRough})`, () => {
-        const { image, dirty } = renderTear(flat, RECT, seed, { backdrop: 'dark', tearRough });
+        const { image, dirty } = renderTear(flat, RECT, seed, { tearRough });
         expect(dirty.length).toBe(1);
         const r0 = dirty[0]!;
         const hide = hidePixels(RECT, W, H);
@@ -235,23 +230,6 @@ describe('the white band exists', () => {
       });
     }
   }
-});
-
-describe('Review Focus 3 — transparent backdrop', () => {
-  it('every alpha-0 pixel has RGB (242,238,228)', () => {
-    const src = noisyImg(W, H, 99);
-    for (const region of [RECT, BRUSH] as const) {
-      const { image } = renderTear(src, region, 2, { backdrop: 'transparent', tearRough: 0.5 });
-      let anyTransparent = false;
-      for (let i = 0; i < W * H; i++) {
-        const p = i * 4;
-        if (image.data[p + 3] !== 0) continue;
-        anyTransparent = true;
-        expect([image.data[p], image.data[p + 1], image.data[p + 2]], `pixel ${i % W},${Math.floor(i / W)}`).toEqual([242, 238, 228]);
-      }
-      expect(anyTransparent).toBe(true);
-    }
-  });
 });
 
 describe('roughness changes the rip itself, not just its tone', () => {
@@ -356,7 +334,7 @@ describe('roughness changes the rip itself, not just its tone', () => {
 
   // Paper 0: the tear line on its own (Paper's white lip would smooth the dark outline)
   function metrics(seed: number, tearRough: number, tearPaper = 0): { ratio: number; paper: number } {
-    const { image, dirty } = renderTear(flat, RIP, seed, { backdrop: 'dark', tearRough, tearPaper });
+    const { image, dirty } = renderTear(flat, RIP, seed, { tearRough, tearPaper });
     expect(dirty.length).toBe(1);
     const r = dirty[0]!;
     return { ratio: holeOutlineRatio(image, r), paper: paperPixels(image, r) };
@@ -365,7 +343,7 @@ describe('roughness changes the rip itself, not just its tone', () => {
   /** Share of 64 rays from the hole's centre that reach plain photo without crossing
    *  white paper: where the tear has no white at all. */
   function bareEdge(seed: number, tearPaper: number): number {
-    const { image } = renderTear(flat, RIP, seed, { backdrop: 'dark', tearRough: 0.5, tearPaper });
+    const { image } = renderTear(flat, RIP, seed, { tearRough: 0.5, tearPaper });
     const cx = RIP.x + RIP.w / 2, cy = RIP.y + RIP.h / 2;
     let bare = 0;
     for (let k = 0; k < 64; k++) {
@@ -389,7 +367,8 @@ describe('roughness changes the rip itself, not just its tone', () => {
   for (const seed of [1, 2, 3]) {
     it(`seed ${seed}: Paper adds white: more at 1 than 0, and from 0.5 up white runs all the way round (owner)`, () => {
       expect(metrics(seed, 0.5, 1).paper).toBeGreaterThan(metrics(seed, 0.5, 0).paper * 1.5);
-      expect(bareEdge(seed, 0.5), 'share of rays meeting no white').toBe(0);
+      expect(bareEdge(seed, 0.5), 'share of rays meeting no white at Paper 0.5').toBe(0);
+      expect(bareEdge(seed, 1), 'share of rays meeting no white at Paper 1').toBe(0);
       expect(bareEdge(seed, 0), 'Paper 0 keeps bare stretches').toBeGreaterThan(0.05);
     });
   }
@@ -425,7 +404,7 @@ describe('the peel band is uneven, not an outline drawn round the hole', () => {
       flat.data[i * 4 + 2] = 128;
       flat.data[i * 4 + 3] = 255;
     }
-    const { image, dirty } = renderTear(flat, RECT, seed, { backdrop: 'dark', tearRough: 1 });
+    const { image, dirty } = renderTear(flat, RECT, seed, { tearRough: 1 });
     const r = dirty[0]!;
     const cw = r.x1 - r.x0;
     const chh = r.y1 - r.y0;
@@ -502,7 +481,7 @@ describe('cracks in the print stay; no loose hairs in the hole (owner)', () => {
       flat.data[i * 4 + 2] = 128;
       flat.data[i * 4 + 3] = 255;
     }
-    const { image, dirty } = renderTear(flat, RECT, seed, { backdrop: 'dark', tearRough: 1 });
+    const { image, dirty } = renderTear(flat, RECT, seed, { tearRough: 1 });
     const r = dirty[0]!;
     const luma = (x: number, y: number): number => {
       const p = (y * W + x) * 4;
@@ -616,7 +595,7 @@ describe('the tear follows the shape it hides', () => {
         const Ht = 600;
         const boxH = 60;
         const region: RectRegion = { id: 1, kind: 'rect', x: 100, y: 210, w: 600, h: boxH, analog: 'tear' };
-        const { image, dirty } = renderTear(flatAt(Wt, Ht), region, seed, { backdrop: 'dark', tearRough });
+        const { image, dirty } = renderTear(flatAt(Wt, Ht), region, seed, { tearRough });
         expect(dirty.length).toBe(0 + 1);
         const hole = holeComponent(image, dirty[0]!);
         const height = hole.y1 - hole.y0 + 1;
@@ -630,7 +609,7 @@ describe('the tear follows the shape it hides', () => {
       const Wt = 320;
       const Ht = 240;
       const region: RectRegion = { id: 1, kind: 'rect', x: 0, y: 100, w: Wt, h: 60, analog: 'tear' };
-      const { image } = renderTear(flatAt(Wt, Ht), region, seed, { backdrop: 'dark', tearRough: 0.5 });
+      const { image } = renderTear(flatAt(Wt, Ht), region, seed, { tearRough: 0.5 });
       let left = 0;
       let right = 0;
       for (let y = 0; y < Ht; y++) {
@@ -701,7 +680,7 @@ describe('a painted shape is torn along its own outline', () => {
       flat.data[i * 4 + 2] = 128;
       flat.data[i * 4 + 3] = 255;
     }
-    const { image, dirty } = renderTear(flat, region, seed, { backdrop: 'dark', tearRough });
+    const { image, dirty } = renderTear(flat, region, seed, { tearRough });
     const r = dirty[0]!;
     const cw = r.x1 - r.x0;
     const chh = r.y1 - r.y0;

@@ -5,7 +5,7 @@ import { coreOf } from '../src/glitch/geometry.ts';
 import { fbm } from '../src/analog/noise.ts';
 import { feather, gaussianBlur, soften } from '../src/analog/blur.ts';
 import { hidePixels, patchesOf } from '../src/analog/patches.ts';
-import { effectOf, sanitizeAnalog } from '../src/analog/sanitize.ts';
+import { effectOf, sanitizeAnalog } from '../src/analog/apply.ts';
 import { ANALOG_DEFAULTS, MCU, type BrushRegion } from '../src/types.ts';
 
 describe('noise', () => {
@@ -58,6 +58,64 @@ describe('blur', () => {
     }
     expect(changedInside).toBeGreaterThan(0); // soften actually softens
   });
+
+  it('soften and feather are byte-identical to a whole-canvas blur (window identity)', () => {
+    // three window shapes: mid-image mask (direct kernel + box path), a large
+    // mask (the ¼-res path and its 4-px block alignment), a mask at the image
+    // corner (edge replication inside the window)
+    const cases: { w: number; h: number; in: (x: number, y: number) => boolean; sigma: number; reach: number }[] = [
+      { w: 97, h: 61, in: (x, y) => x >= 20 && x < 60 && y >= 10 && y < 40, sigma: 5, reach: 8 },
+      { w: 300, h: 200, in: (x, y) => x >= 40 && x < 260 && y >= 30 && y < 170, sigma: 20, reach: 12 },
+      { w: 97, h: 61, in: (x, y) => x < 30 && y < 30, sigma: 9, reach: 10 },
+    ];
+    for (const { w, h, in: inside, sigma, reach } of cases) {
+      const base = createImg(w, h);
+      const rng = new Rng(11);
+      for (let p = 0; p < w * h; p++) for (let c = 0; c < 3; c++) base.data[p * 4 + c] = rng.randrange(256);
+      const mask = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) mask[i] = inside(i % w, (i / w) | 0) ? 1 : 0;
+
+      // reference: the pre-window semantics, blur the whole canvas
+      const refImg = { width: w, height: h, data: new Uint8ClampedArray(base.data) };
+      const refBlur = gaussianBlur(refImg, sigma);
+      const win = { width: w, height: h, data: new Uint8ClampedArray(base.data) };
+      soften(win, mask, sigma);
+      const featherRef = { width: w, height: h, data: new Uint8ClampedArray(base.data) };
+      feather(featherRef, mask, reach);
+
+      for (let i = 0; i < w * h; i++) {
+        if (mask[i] === 0) continue;
+        for (let c = 0; c < 3; c++) refImg.data[i * 4 + c] = refBlur.data[i * 4 + c];
+      }
+      // soften: masked pixels equal the whole-canvas blur, everything else untouched
+      for (let i = 0; i < w * h; i++) {
+        const label = `case ${w}x${h} sigma ${sigma} pixel (${i % w},${(i / w) | 0})`;
+        if (mask[i] === 1) {
+          for (let c = 0; c < 3; c++) expect(win.data[i * 4 + c], label).toBe(refImg.data[i * 4 + c]);
+        } else {
+          for (let c = 0; c < 4; c++) expect(win.data[i * 4 + c], label).toBe(base.data[i * 4 + c]);
+        }
+      }
+      // feather: inside the mask untouched, outside matches the whole-canvas feather
+      // (reference inline: blur the whole canvas and the whole mask)
+      const softAll = gaussianBlur(base, reach / 2);
+      const mAll = createImg(w, h);
+      for (let i = 0; i < w * h; i++) mAll.data[i * 4] = mask[i] ? 255 : 0;
+      const mbAll = gaussianBlur(mAll, reach / 2).data;
+      const refFeather = { width: w, height: h, data: new Uint8ClampedArray(base.data) };
+      for (let i = 0; i < w * h; i++) {
+        if (mask[i] === 1) continue;
+        const t = Math.min(1, Math.max(0, ((2 * mbAll[i * 4]!) / 255 - 0.05) / 0.95));
+        if (t === 0) continue;
+        for (let c = 0; c < 3; c++)
+          refFeather.data[i * 4 + c] = refFeather.data[i * 4 + c]! + (softAll.data[i * 4 + c]! - refFeather.data[i * 4 + c]!) * t;
+      }
+      for (let i = 0; i < w * h; i++) {
+        const label = `feather case ${w}x${h} reach ${reach} pixel (${i % w},${(i / w) | 0})`;
+        for (let c = 0; c < 4; c++) expect(featherRef.data[i * 4 + c], label).toBe(refFeather.data[i * 4 + c]);
+      }
+    }
+  });
 });
 
 /** A brush region with the given painted blocks on the 16 px grid. */
@@ -99,12 +157,18 @@ describe('patches', () => {
 });
 
 describe('sanitize (trust boundary)', () => {
-  it('sanitizeAnalog: unknown backdrop -> dark, numbers clamped to [0,1], NaN -> default', () => {
+  it('sanitizeAnalog: numbers clamped to [0,1], NaN -> default, unknown fields ignored', () => {
     expect(sanitizeAnalog(undefined)).toEqual(ANALOG_DEFAULTS);
-    expect(
-      sanitizeAnalog({ backdrop: 'purple', burnSize: -3, burnRim: NaN, tearRough: 0.7, scratchViolence: 99, scratchWidth: 'x' }),
-    ).toEqual({ backdrop: 'dark', burnSize: 0, burnRim: 0.5, tearRough: 0.7, scratchViolence: 1, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5 });
-    expect(sanitizeAnalog({ backdrop: 'dark', burnSize: 0.25 })).toEqual({ ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize: 0.25 });
+    expect(sanitizeAnalog({ burnSize: -3, burnRim: NaN, tearRough: 0.7, scratchViolence: 99, scratchWidth: 'x', backdrop: 'purple' })).toEqual({
+      burnSize: 0,
+      burnRim: 0.5,
+      tearRough: 0.7,
+      scratchViolence: 1,
+      scratchWidth: 0.5,
+      scratchSpread: 0.35,
+      tearPaper: 0.5,
+    });
+    expect(sanitizeAnalog({ burnSize: 0.25 })).toEqual({ ...ANALOG_DEFAULTS, burnSize: 0.25 });
   });
 
   it('effectOf: missing or unknown -> burn', () => {

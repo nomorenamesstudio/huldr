@@ -18,7 +18,7 @@
  * envelope floor otherwise holds, so coverage stays exact; near an image edge
  * the outline sweeps out past that border, so the piece is torn off the edge.
  * Pixels are tested against it directly, so the outline can never self-overlap
- * or show a straight canvas cut. Inside → `backdropRgba(a.backdrop)` with
+ * or show a straight canvas cut. Inside → `DARK` with
  * fine texture (the surface under the print), never flat; the texture and the
  * shadow fade out before the hide area, whose pixels must stay exactly the
  * backdrop — otherwise the box would show as a straight edge in the hole.
@@ -35,26 +35,26 @@
  * line beside it, a few per 100 px of edge. The torn-paper lip and the
  * lifted emulsion edge are shaded with `shade`; on White/Dark a contact
  * shadow falls inside the hole — darkest and widest right at the torn edge,
- * offset 3–6 px down-right like the fixed top-left light
- * (never on Transparent). Everything drawn outside the hole fades to
+ * offset 3–6 px down-right like the fixed top-left light.
+ * Everything drawn outside the hole fades to
  * exactly zero before a canvas side that is not an image side. Nothing reads
  * pre-erase pixels inside the core: `o` is already erased + softened, and
- * every value here is geometry, noise or the backdrop, so v0.1 detail
+ * every value here is geometry, noise or the hole colour, so v0.1 detail
  * independence holds. Nothing writes outside `o`.
  *
- * Every hide pixel ends exactly at `backdropRgba(a.backdrop)`: the outline is
+ * Every hide pixel ends exactly at `DARK`: the outline is
  * floored outside the patch, patch pixels sit clear of the edge ring, and
  * hide pixels are re-applied last.
  */
 import type { Img, Rect } from '../img.ts';
 import { Rng } from '../rng.ts';
 import type { AnalogSettings, Core } from '../types.ts';
-import { backdropRgba } from './backdrop.ts';
+import { DARK } from './dark.ts';
 import { shade } from './height.ts';
 import { fbm, valueNoise } from './noise.ts';
 import { patchesOf } from './patches.ts';
 
-/** Paper-white fibre colour (warm paper, same as White backdrop). */
+/** Paper-white fibre colour (warm paper). */
 const PAPER: readonly [number, number, number] = [242, 238, 228];
 /** canvas inset so the torn area never touches a canvas border that isn't an image border (band + shadow). */
 const CANVAS_MARGIN = 12;
@@ -480,8 +480,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
   const cw = canvas.x1 - canvas.x0;
   const ch = canvas.y1 - canvas.y0;
   if (cw <= 0 || ch <= 0) return;
-  const [br, bg, bb, ba] = backdropRgba(a.backdrop);
-  const transparent = a.backdrop === 'transparent';
+  const [br, bg, bb, ba] = DARK;
   const tearRough = a.tearRough;
   // how much white paper shows (owner): 0 = the old look (clean stretches bare), 1 = a wide band and a 2-3 px lip all round
   const paper = a.tearPaper ?? 0.5;
@@ -596,27 +595,21 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     for (let i = 0; i < n; i++) {
       if (torn[i] === 0) continue;
       const p = i * 4;
-      if (!transparent) {
-        const x = i % cw;
-        const y = (i - x) / cw;
-        // ±3–5 levels of grain and a slow mottle: a surface, not a colour fill
-        const t = ((valueNoise(x * 0.9, y * 0.9, nseed ^ 0x6d) - 0.5) * 7 + (fbm(x * 0.05, y * 0.05, nseed ^ 0x6e, 2) - 0.5) * 5) * openAir(i);
-        data[p] = clamp(Math.round(br + t), 0, 255);
-        data[p + 1] = clamp(Math.round(bg + t), 0, 255);
-        data[p + 2] = clamp(Math.round(bb + t), 0, 255);
-      } else {
-        data[p] = br;
-        data[p + 1] = bg;
-        data[p + 2] = bb;
-      }
+      const x = i % cw;
+      const y = (i - x) / cw;
+      // ±3–5 levels of grain and a slow mottle: a surface, not a colour fill
+      const t = ((valueNoise(x * 0.9, y * 0.9, nseed ^ 0x6d) - 0.5) * 7 + (fbm(x * 0.05, y * 0.05, nseed ^ 0x6e, 2) - 0.5) * 5) * openAir(i);
+      data[p] = clamp(Math.round(br + t), 0, 255);
+      data[p + 1] = clamp(Math.round(bg + t), 0, 255);
+      data[p + 2] = clamp(Math.round(bb + t), 0, 255);
       data[p + 3] = ba;
     }
 
     // --- contact shadow inside the hole, offset 3–6 px down-right like the
     // top-left light: the print sits on the surface, so it is darkest and
     // widest right along the torn edge ---
-    if (!transparent) {
-      const shadowDark = a.backdrop === 'dark' ? 0.6 : 0.42; // the dark surface needs more to read as depth
+    {
+      const shadowDark = 0.6; // the dark surface needs more to read as depth
       const kOff = 3 + prng.randrange(4);
       for (let i = 0; i < n; i++) {
         if (torn[i] === 0) continue; // shadow lands on backdrop inside
@@ -875,7 +868,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
     }
   }
 
-  // --- final coverage: every hide pixel exactly backdropRgba(backdrop) ---
+  // --- final coverage: every hide pixel exactly DARK ---
   for (let i = 0; i < n; i++) {
     if (hideMask[i] === 0) continue;
     const p = i * 4;

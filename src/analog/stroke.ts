@@ -38,8 +38,10 @@ const GROOVE = 1; // V-groove depth in height units
 const BURR_W = 1.5; // burr width just outside the gouge, ~1–2 px
 const BURR_AMP = 0.35;
 
-/** Rasterise one polyline: `mask` = 1 inside the gouge, a V-groove + burr profile into `height`. */
-export function rasterStroke(pts: StrokePt[], w: number, h: number, mask: Uint8Array, height: Float32Array): void {
+/** Rasterise one polyline: `mask` = 1 inside the gouge, a V-groove + burr profile into `height`.
+ *  Returns the painted bbox so callers can update only those pixels, not the whole canvas. */
+export function rasterStroke(pts: StrokePt[], w: number, h: number, mask: Uint8Array, height: Float32Array): { x0: number; y0: number; x1: number; y1: number } | null {
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
     const b = pts[i + 1] ?? pts[i]; // a lone point gouges a disc
@@ -48,6 +50,12 @@ export function rasterStroke(pts: StrokePt[], w: number, h: number, mask: Uint8A
     const x1 = Math.min(w - 1, Math.ceil(Math.max(a.x, b.x) + reach));
     const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - reach));
     const y1 = Math.min(h - 1, Math.ceil(Math.max(a.y, b.y) + reach));
+    if (x1 >= x0 && y1 >= y0) {
+      bx0 = Math.min(bx0, x0);
+      by0 = Math.min(by0, y0);
+      bx1 = Math.max(bx1, x1);
+      by1 = Math.max(by1, y1);
+    }
     const dx = b.x - a.x,
       dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
@@ -57,7 +65,8 @@ export function rasterStroke(pts: StrokePt[], w: number, h: number, mask: Uint8A
         const px = x + 0.5;
         let t = len2 > 0 ? ((px - a.x) * dx + (py - a.y) * dy) / len2 : 0;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const dist = Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+        const ex = px - (a.x + t * dx), ey = py - (a.y + t * dy);
+        const dist = Math.sqrt(ex * ex + ey * ey);
         const half = (a.w + t * (b.w - a.w)) / 2;
         const idx = y * w + x;
         if (dist <= half) {
@@ -71,4 +80,5 @@ export function rasterStroke(pts: StrokePt[], w: number, h: number, mask: Uint8A
       }
     }
   }
+  return bx1 >= bx0 && by1 >= by0 ? { x0: bx0, y0: by0, x1: bx1 + 1, y1: by1 + 1 } : null;
 }

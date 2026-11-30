@@ -15,7 +15,7 @@ export const SLIDERS: SliderSpec[] = [
   { key: 'jag', label: 'Ragged edge', min: 0, max: 5, step: 1, default: 2 },
 ];
 
-export type AnalogSliderSpec = { key: keyof Omit<AnalogSettings, 'backdrop'>; label: string; group: AnalogEffect; min: number; max: number; step: number; default: number };
+export type AnalogSliderSpec = { key: keyof AnalogSettings; label: string; group: AnalogEffect; min: number; max: number; step: number; default: number };
 
 /** Analog sliders: one value per effect shared by all boxes, 0..1 step 0.05, default 0.5 except Scratch Spread (0.35). */
 export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
@@ -222,7 +222,7 @@ export function mountLook(
 
   /* ---------- Analog rows (hidden under Glitch) ---------- */
   // s.analog is re-read everywhere: reset() swaps in a fresh copy
-  // no Backdrop row: holes are always Dark (owner, 2026-11-30); the engine still knows White and See-through
+  // no Backdrop row: holes are always Dark (owner, 2026-11-30; 0.2 drops the engine option entirely)
 
   for (const spec of ANALOG_SLIDERS) {
     const id = `look-analog-${spec.key}`;

@@ -6,7 +6,6 @@ import {
   ANALOG_DEFAULTS,
   DEFAULTS,
   MCU,
-  type Backdrop,
   type BrushRegion,
   type RectRegion,
   type Region,
@@ -47,8 +46,8 @@ function darkImg(w: number, h: number, v = 40): Img {
   return img;
 }
 
-function scratchSettings(seed: number, backdrop: Backdrop, scratchViolence: number, scratchWidth: number): Settings {
-  return { ...DEFAULTS, technique: 'analog', seed, analog: { ...ANALOG_DEFAULTS, backdrop, scratchViolence, scratchWidth } };
+function scratchSettings(seed: number, scratchViolence: number, scratchWidth: number): Settings {
+  return { ...DEFAULTS, technique: 'analog', seed, analog: { ...ANALOG_DEFAULTS, scratchViolence, scratchWidth } };
 }
 
 /** Share of hidePixels whose rendered luma is >= 160. */
@@ -65,23 +64,20 @@ function scratchCoverage(region: Region, s: Settings, Wf = W, Hf = H): number {
   return total === 0 ? 1 : ok / total;
 }
 
-const BACKDROPS: Backdrop[] = ['white', 'dark', 'transparent'];
-
-// matrix: scratch × seeds {1,2,3} × region × backdrop × scratchViolence/scratchWidth at {0,1}
+// matrix: scratch × seeds {1,2,3} × region × scratchViolence/scratchWidth at {0,1}
 function scratchMatrix(regions: Region[]): { region: Region; s: Settings; label: string }[] {
   const out: { region: Region; s: Settings; label: string }[] = [];
   for (const seed of [1, 2, 3])
     for (const region of regions)
-      for (const backdrop of BACKDROPS)
-        for (const scratchViolence of [0, 1])
-          for (const scratchWidth of [0, 1]) {
-            const base = region.kind === 'brush' ? `brush ${region.id}` : `rect ${region.id}`;
-            out.push({
-              region: { ...region, analog: 'scratch' },
-              s: scratchSettings(seed, backdrop, scratchViolence, scratchWidth),
-              label: `seed ${seed}, ${base}, ${backdrop}, violence ${scratchViolence}, width ${scratchWidth}`,
-            });
-          }
+      for (const scratchViolence of [0, 1])
+        for (const scratchWidth of [0, 1]) {
+          const base = region.kind === 'brush' ? `brush ${region.id}` : `rect ${region.id}`;
+          out.push({
+            region: { ...region, analog: 'scratch' },
+            s: scratchSettings(seed, scratchViolence, scratchWidth),
+            label: `seed ${seed}, ${base}, violence ${scratchViolence}, width ${scratchWidth}`,
+          });
+        }
   return out;
 }
 
@@ -118,7 +114,7 @@ describe('scratch canvas-edge rule', () => {
       img.data[p * 4 + 2] = grey;
     }
     const region: Region = { id: 1, kind: 'rect', x: 48, y: 48, w: 64, h: 64, analog: 'scratch' };
-    const s = scratchSettings(1, 'white', 1, 1);
+    const s = scratchSettings(1, 1, 1);
     const { image, dirty } = renderAll(img, [region], s);
     expect(dirty.length).toBe(1);
     for (const c of dirty) {

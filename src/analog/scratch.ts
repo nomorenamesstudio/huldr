@@ -37,8 +37,8 @@
  * never reach a canvas side that is not an image border: every stroke (and
  * hatch) is planned to end tapered and scattered inside a margin there, so
  * no stroke is ever cut by the canvas rectangle (owner fix: the clip read as
- * a visible box). On image-border sides strokes run off the photo. The
- * backdrop setting does not apply to gouges (paper always shows); alpha 255.
+ * a visible box). On image-border sides strokes run off the photo.
+ * Gouges always show paper; alpha 255.
  * Canvas-edge rule: anything added outside the damage fades smoothly to
  * exactly zero before the canvas border; the outermost 2 px ring outside the
  * core is never touched.
@@ -454,16 +454,19 @@ function addPass(
 function emit(pts: StrokePt[], stroke: Uint8Array, edge: Uint8Array, cross: Uint8Array, height: Float32Array, cw: number, ch: number, tmp: Uint8Array): void {
   if (pts.length === 0) return;
   tmp.fill(0);
-  rasterStroke(pts, cw, ch, tmp, height);
-  const n = cw * ch;
-  for (let i = 0; i < n; i++) {
-    if (tmp[i] === 0) continue;
-    if (stroke[i] === 1) cross[i] = 1; // pixel already painted: strokes cross here
-    stroke[i] = 1;
+  const bounds: { x0: number; y0: number; x1: number; y1: number } | null = rasterStroke(pts, cw, ch, tmp, height);
+  if (bounds === null) return;
+  for (let y = bounds.y0; y < bounds.y1; y++) {
+    for (let x: number = bounds.x0; x < bounds.x1; x++) {
+      const i = y * cw + x;
+      if (tmp[i] === 0) continue;
+      if (stroke[i] === 1) cross[i] = 1; // pixel already painted: strokes cross here
+      stroke[i] = 1;
+    }
   }
   // per-stroke groove edge: boundary pixels of this stroke → dirt line on top
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
+  for (let y = bounds.y0; y < bounds.y1; y++) {
+    for (let x: number = bounds.x0; x < bounds.x1; x++) {
       const i = y * cw + x;
       if (tmp[i] === 0) continue;
       const l = x > 0 && tmp[i - 1] === 1;
@@ -593,7 +596,7 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
 
   // paint. Per-stroke edges drawn OVER whatever is already gouged; V-groove +
   // burr shaded with `shade`; paper + grey dirt + faint fibre never below luma
-  // 160; alpha 255; backdrop never applies to gouges. Canvas-edge rule:
+  // 160; alpha 255; gouges always show paper. Canvas-edge rule:
   // anything added OUTSIDE the damage fades smoothly to exactly zero before
   // the canvas border; the outermost 2 px ring outside the core is untouched.
   const sh = shade(height, cw, ch, SHADE_STRENGTH);

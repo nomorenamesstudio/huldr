@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createImg, type Img } from '../src/img.ts';
 import { renderAll } from '../src/glitch/pipeline.ts';
-import { backdropRgba } from '../src/analog/backdrop.ts';
+import { DARK } from '../src/analog/dark.ts';
 import { hidePixels } from '../src/analog/patches.ts';
 import { noisyImg } from './helpers.ts';
 import {
@@ -9,7 +9,6 @@ import {
   DEFAULTS,
   MCU,
   type AnalogSettings,
-  type Backdrop,
   type BrushRegion,
   type RectRegion,
   type Region,
@@ -36,11 +35,11 @@ const BRUSH: BrushRegion = (() => {
  *  Round 8 look rule: every target pixel is covered by the hole (exact
  *  backdrop) or by the char crust (dark). From spread 0.75 up the hole still
  *  contains the whole target, so there the older exact-backdrop rule holds. */
-function expectHoleCoverage(region: Region, s: Settings, backdrop: Backdrop): Img {
+function expectHoleCoverage(region: Region, s: Settings): Img {
   const src = noisyImg(W, H, 31);
   const out = renderAll(src, [region], s).image;
   const hide = hidePixels(region, W, H);
-  const [r, g, b, a] = backdropRgba(backdrop);
+  const [r, g, b, a] = DARK;
   const strict = (s.analog?.burnSize ?? ANALOG_DEFAULTS.burnSize) >= 0.75;
   if (strict) {
     let bad = 0;
@@ -109,44 +108,21 @@ function expectHoleCoverage(region: Region, s: Settings, backdrop: Backdrop): Im
   return out;
 }
 
-/** Review Focus 3: with Transparent, every alpha-0 pixel keeps the paper RGB —
- *  a viewer that drops the alpha channel must never see anything of the photo. */
-function expectTransparentRgb(out: Img, region: Region): void {
-  let holes = 0;
-  let bad = 0;
-  let first = '';
-  for (let i = 0; i < W * H; i++) {
-    const p = i * 4;
-    if (out.data[p + 3] !== 0) continue;
-    holes++;
-    if (out.data[p] !== 242 || out.data[p + 1] !== 238 || out.data[p + 2] !== 228) {
-      bad++;
-      if (first === '') first = `first bad RGB at (${i % W},${(i / W) | 0})`;
-    }
-  }
-  expect(bad, first).toBe(0);
-  // round 8: at low Spread the crust covers most of the target, so the hole is
-  // smaller than the hide area; it must still be punched through
-  expect(holes, 'the burn hole(s) are punched through').toBeGreaterThan(0);
-}
-
 describe('burn', () => {
-  // plan matrix M, burn only: seeds × rect and 2-patch brush × backdrops × both
+  // plan matrix M, burn only: seeds × rect and 2-patch brush × both
   // burn sliders at {0,1}. Spread 1 still contains the whole target exactly;
   // from 0.75 down the crust starts covering the target edge (see the flat
   // mid-grey coverage test for that range).
   for (const seed of [1, 2, 3])
     for (const region of [RECT, BRUSH] as const)
-      for (const backdrop of ['white', 'dark', 'transparent'] as const)
-        for (const burnSize of [0, 1])
-          for (const burnRim of [0, 1]) {
-            const a: AnalogSettings = { ...ANALOG_DEFAULTS, backdrop, burnSize, burnRim };
-            const s: Settings = { ...DEFAULTS, technique: 'analog', seed, analog: a };
-            it(`burn coverage: seed ${seed}, ${region.kind === 'rect' ? 'rect' : 'brush 2 patches'}, ${backdrop}, size ${burnSize}, rim ${burnRim}`, () => {
-              const out = expectHoleCoverage(region, s, backdrop);
-              if (backdrop === 'transparent') expectTransparentRgb(out, region);
-            });
-          }
+      for (const burnSize of [0, 1])
+        for (const burnRim of [0, 1]) {
+          const a: AnalogSettings = { ...ANALOG_DEFAULTS, burnSize, burnRim };
+          const s: Settings = { ...DEFAULTS, technique: 'analog', seed, analog: a };
+          it(`burn coverage: seed ${seed}, ${region.kind === 'rect' ? 'rect' : 'brush 2 patches'}, size ${burnSize}, rim ${burnRim}`, () => {
+            expectHoleCoverage(region, s);
+          });
+        }
 
   // Round 8 look rule: the erase alone is no longer hidden — every target
   // pixel is covered by the hole or the char crust. On a flat mid-grey source
@@ -208,7 +184,7 @@ describe('burn', () => {
       }
       return near;
     };
-    const [dr, dg, db, da] = backdropRgba('dark');
+    const [dr, dg, db, da] = DARK;
     for (const { name, region } of regions) {
       const hide = hidePixels(region, W, H);
       const near = depth(region);
@@ -219,7 +195,7 @@ describe('burn', () => {
               ...DEFAULTS,
               technique: 'analog',
               seed,
-              analog: { ...ANALOG_DEFAULTS, backdrop: 'dark', burnSize, burnRim },
+              analog: { ...ANALOG_DEFAULTS, burnSize, burnRim },
             };
             const out = renderAll(src, [region], s).image;
             const label = `${name}, seed ${seed}, size ${burnSize}, rim ${burnRim}`;
@@ -264,11 +240,11 @@ describe('burn', () => {
       ...DEFAULTS,
       technique: 'analog',
       seed: 5,
-      analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize: 1, burnRim: 1 },
+      analog: { ...ANALOG_DEFAULTS, burnSize: 1, burnRim: 1 },
     };
     const src = noisyImg(W, H, 77);
     const out = renderAll(src, [FAR], s).image;
-    const [r, g, b, a] = backdropRgba('white');
+    const [r, g, b, a] = DARK;
     for (const [cx, cy] of [
       [56, 56], // patch A's centre
       [280, 216], // patch B's centre
@@ -289,13 +265,13 @@ describe('burn', () => {
     // box centred on the canvas and small enough that the outline never leans
     // on the canvas caps — the test measures the shape, not the canvas fit
     const CENTRED: RectRegion = { id: 1, kind: 'rect', x: 120, y: 96, w: 80, h: 48, analog: 'burn' };
-    const [r, g, b, a] = backdropRgba('white');
+    const [r, g, b, a] = DARK;
     for (let seed = 1; seed <= 20; seed++) {
       const s: Settings = {
         ...DEFAULTS,
         technique: 'analog',
         seed,
-        analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize: 0.5, burnRim: 0.5 },
+        analog: { ...ANALOG_DEFAULTS, burnSize: 0.5, burnRim: 0.5 },
       };
       const out = renderAll(noisyImg(W, H, seed), [CENTRED], s).image;
       const hole = (x: number, y: number): boolean => {
@@ -324,14 +300,14 @@ describe('burn', () => {
   it('burn: the char band just outside the hole is near-black and desaturated', () => {
     // centred box: its whole char band sits inside the canvas, no image border
     const BOX: RectRegion = { id: 1, kind: 'rect', x: 120, y: 96, w: 80, h: 48, analog: 'burn' };
-    const [r, g, b, a] = backdropRgba('white');
+    const [r, g, b, a] = DARK;
     for (const seed of [1, 2, 3])
       for (const burnRim of [0.5, 1]) {
         const s: Settings = {
           ...DEFAULTS,
           technique: 'analog',
           seed,
-          analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize: 0.5, burnRim },
+          analog: { ...ANALOG_DEFAULTS, burnSize: 0.5, burnRim },
         };
         const out = renderAll(noisyImg(W, H, seed), [BOX], s).image;
         const hole = new Uint8Array(W * H);
@@ -398,14 +374,14 @@ describe('burn', () => {
     // centred box: its canvas is unclipped on all four sides, so no image
     // border can masquerade as a straight edge
     const BOX: RectRegion = { id: 1, kind: 'rect', x: 110, y: 90, w: 100, h: 60, analog: 'burn' };
-    const [r, g, b, a] = backdropRgba('white');
+    const [r, g, b, a] = DARK;
     for (const seed of [1, 2, 3])
       for (const burnSize of [0, 0.5, 1]) {
         const s: Settings = {
           ...DEFAULTS,
           technique: 'analog',
           seed,
-          analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnSize, burnRim: 0.5 },
+          analog: { ...ANALOG_DEFAULTS, burnSize, burnRim: 0.5 },
         };
         const out = renderAll(noisyImg(W, H, 31), [BOX], s).image;
         const hole = new Uint8Array(W * H);
@@ -592,7 +568,7 @@ describe('burn', () => {
       return worst;
     };
 
-    const [br, bg, bb, ba] = backdropRgba('white');
+    const [br, bg, bb, ba] = DARK;
     for (const [name, blocks] of Object.entries(SHAPES))
       for (const seed of [1, 2, 3])
         for (const burnSize of [0, 0.5, 1]) {
@@ -601,7 +577,7 @@ describe('burn', () => {
               ...DEFAULTS,
               technique: 'analog',
               seed,
-              analog: { ...ANALOG_DEFAULTS, backdrop: 'white', burnRim: 0.5, burnSize },
+              analog: { ...ANALOG_DEFAULTS, burnRim: 0.5, burnSize },
             };
             const out = renderAll(noisyImg(W, H, 31), [brushOf(blocks)], s).image;
             const hole = new Uint8Array(W * H);
@@ -645,18 +621,18 @@ describe('burn', () => {
     { id: 1, kind: 'rect', x: W - 30, y: H - 30, w: 60, h: 60, analog: 'burn' }, // bottom-right
   ];
   for (const region of EDGE)
-    for (const [burnSize, burnRim, backdrop] of [
-      [0, 0, 'white'],
-      [1, 1, 'transparent'],
+    for (const [burnSize, burnRim] of [
+      [0, 0],
+      [1, 1],
     ] as const) {
-      it(`burn coverage: ${region.w}x${region.h} box at (${region.x},${region.y}), size ${burnSize} rim ${burnRim} ${backdrop}`, () => {
+      it(`burn coverage: ${region.w}x${region.h} box at (${region.x},${region.y}), size ${burnSize} rim ${burnRim} `, () => {
         const s: Settings = {
           ...DEFAULTS,
           technique: 'analog',
           seed: 9,
-          analog: { ...ANALOG_DEFAULTS, backdrop, burnSize, burnRim },
+          analog: { ...ANALOG_DEFAULTS, burnSize, burnRim },
         };
-        expectHoleCoverage(region, s, backdrop);
+        expectHoleCoverage(region, s);
       });
     }
 
@@ -665,11 +641,11 @@ describe('burn', () => {
   describe('burn canvas ring untouched', () => {
     const ONE: RectRegion = { id: 1, kind: 'rect', x: 100, y: 100, w: 5, h: 5, analog: 'burn' };
     for (const region of [RECT, BRUSH, ONE] as const)
-      for (const [burnSize, burnRim, backdrop] of [
-        [0, 0, 'white'],
-        [1, 1, 'transparent'],
+      for (const [burnSize, burnRim] of [
+        [0, 0],
+        [1, 1],
       ] as const) {
-        it(`outermost 2 px of the canvas equal the source: ${region.kind === 'rect' ? `box (${region.x},${region.y})` : 'brush 2 patches'}, size ${burnSize} rim ${burnRim} ${backdrop}`, () => {
+        it(`outermost 2 px of the canvas equal the source: ${region.kind === 'rect' ? `box (${region.x},${region.y})` : 'brush 2 patches'}, size ${burnSize} rim ${burnRim} `, () => {
           // flat grey: any tint reaching the border would read as a straight line
           const src = createImg(W, H);
           for (let p = 0; p < W * H; p++) {
@@ -681,7 +657,7 @@ describe('burn', () => {
             ...DEFAULTS,
             technique: 'analog',
             seed: 9,
-            analog: { ...ANALOG_DEFAULTS, backdrop, burnSize, burnRim },
+            analog: { ...ANALOG_DEFAULTS, burnSize, burnRim },
           };
           const { image: out, dirty } = renderAll(src, [region], s);
           expect(dirty.length).toBe(1);
