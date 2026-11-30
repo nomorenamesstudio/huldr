@@ -4,8 +4,19 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.1.1 (2026-11-30)
+
+- Change: sharper copy. huldr scrubs eyes, faces and other identifiers like tattoos for good, under an aesthetic glitch instead of a boring black bar, and it now says up front that location and camera data are removed.
+- Change: new header image and social card with the new line.
+- Fix: the start screen's small print reads as short lines with no lone last words.
+
+<details>
+<summary>Development log for 0.1.1</summary>
+
 - 2026-11-30 Fix: the start screen's small print is two short lines with no lone last words.
 - 2026-11-30 Change: sharper copy: huldr scrubs eyes, faces and other identifiers for good, and says that location and camera data (EXIF, GPS) are stripped too.
+
+</details>
 
 ## 0.1.0 (2026-11-30)
 
