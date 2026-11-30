@@ -4,6 +4,19 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.1.2 (2026-11-30)
+
+Add huldr to your home screen. It has its own icon now and opens full screen like an app, offline too.
+
+- Feature: app icon, and huldr can be added to the home screen as an app (web app manifest, favicon, Apple touch icon).
+
+<details>
+<summary>Development log for 0.1.2</summary>
+
+- 2026-11-30 Feature: app icon (the wordmark's pixel h), web app manifest, favicon, Apple touch icon.
+
+</details>
+
 ## 0.1.1 (2026-11-30)
 
 - Change: sharper copy. huldr scrubs eyes, faces and other identifiers like tattoos for good, under an aesthetic glitch instead of a boring black bar, and it now says up front that location and camera data are removed.

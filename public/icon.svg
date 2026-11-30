@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+  <!-- the wordmark's "h" (Geist Pixel Square glyph outline) with its magenta/cyan split -->
+  <defs>
+    <path id="h" d="M76 0V722H152V456H190V418H152V0ZM418 0V418H380V456H190V494H228V532H418V494H456V456H494V0Z"/>
+    <clipPath id="top"><rect x="-100" y="375" width="800" height="500"/></clipPath>
+    <clipPath id="bot"><rect x="-100" y="-100" width="800" height="475"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="#1d1e21"/>
+  <g transform="translate(256 256) scale(0.42 -0.42) translate(-285 -361)">
+    <g clip-path="url(#top)"><use xlink:href="#h" x="-60" fill="#ff3d8b"/></g>
+    <g clip-path="url(#bot)"><use xlink:href="#h" x="60" fill="#2fe0ff"/></g>
+    <use xlink:href="#h" fill="#eeece6"/>
+  </g>
+</svg>
