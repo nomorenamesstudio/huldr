@@ -207,14 +207,7 @@ export function mountLook(
 
   /* ---------- Analog rows (hidden under Glitch) ---------- */
   // s.analog is re-read everywhere: reset() swaps in a fresh copy
-  const backdrop = seg('Backdrop', [['white', 'White'], ['dark', 'Dark'], ['transparent', 'See-through']] as const, (v) => {
-    (s.analog ??= { ...ANALOG_DEFAULTS }).backdrop = v;
-    backdrop.set(v);
-    opts.onChange(true);
-  });
-  backdrop.set(s.analog.backdrop);
-  syncers.push(() => backdrop.set(s.analog?.backdrop ?? 'dark'));
-  analogRows.push({ el: backdrop.r, fx: ['burn', 'tear'] }); // scratch always shows paper
+  // no Backdrop row: holes are always Dark (owner, 2026-11-30); the engine still knows White and See-through
 
   for (const spec of ANALOG_SLIDERS) {
     const id = `look-analog-${spec.key}`;
