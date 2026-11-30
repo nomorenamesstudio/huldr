@@ -122,6 +122,92 @@ describe('burn', () => {
     ]);
   });
 
+  it('burn: the hole is not mirror-symmetric (owner: too geometric), 20 seeds', () => {
+    // box centred on the canvas and small enough that the outline never leans
+    // on the canvas caps — the test measures the shape, not the canvas fit
+    const CENTRED: RectRegion = { id: 1, kind: 'rect', x: 120, y: 96, w: 80, h: 48, analog: 'burn' };
+    const [r, g, b, a] = backdropRgba('white');
+    for (let seed = 1; seed <= 20; seed++) {
+      const s: Settings = {
+        ...DEFAULTS,
+        technique: 'analog',
+        seed,
+        analog: { ...ANALOG_DEFAULTS, burnSize: 0.5, burnRim: 0.5 },
+      };
+      const out = renderAll(noisyImg(W, H, seed), [CENTRED], s).image;
+      const hole = (x: number, y: number): boolean => {
+        const p = (y * W + x) * 4;
+        return out.data[p] === r && out.data[p + 1] === g && out.data[p + 2] === b && out.data[p + 3] === a;
+      };
+      let diff = 0;
+      let total = 0;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W / 2; x++) {
+          const l = hole(x, y);
+          const rr = hole(W - 1 - x, y);
+          if (l !== rr) diff++;
+          if (l) total++;
+          if (rr) total++;
+        }
+      }
+      expect(total, `seed ${seed}: a hole was rendered`).toBeGreaterThan(1000);
+      expect(diff / total, `seed ${seed}: hole is mirror-symmetric`).toBeGreaterThan(0.05);
+    }
+  });
+
+  // lead round 5: a capped lobe or a clamped bay leaves a straight wall on
+  // the hole edge — no 40+ px run of edge pixels may lie on one straight line
+  it('burn: the hole edge never runs straight (no capped walls), seeds x spread', () => {
+    // centred box: its canvas is unclipped on all four sides, so no image
+    // border can masquerade as a straight edge
+    const BOX: RectRegion = { id: 1, kind: 'rect', x: 110, y: 90, w: 100, h: 60, analog: 'burn' };
+    const [r, g, b, a] = backdropRgba('white');
+    for (const seed of [1, 2, 3])
+      for (const burnSize of [0, 0.5, 1]) {
+        const s: Settings = {
+          ...DEFAULTS,
+          technique: 'analog',
+          seed,
+          analog: { ...ANALOG_DEFAULTS, burnSize, burnRim: 0.5 },
+        };
+        const out = renderAll(noisyImg(W, H, 31), [BOX], s).image;
+        const hole = new Uint8Array(W * H);
+        for (let i = 0; i < W * H; i++) {
+          const p = i * 4;
+          if (out.data[p] === r && out.data[p + 1] === g && out.data[p + 2] === b && out.data[p + 3] === a) hole[i] = 1;
+        }
+        const longest = (get: (i: number) => number, n: number): number => {
+          let best = 0;
+          let run = 0;
+          for (let i = 0; i < n; i++) {
+            const v = get(i);
+            if (v >= 0 && i > 0 && get(i - 1) === v) run++;
+            else run = 1;
+            if (run > best) best = run;
+          }
+          return best;
+        };
+        // per-row left/right edge, per-column top/bottom edge of the hole
+        const rowEdge = (y: number, left: boolean): number => {
+          for (let x = 0; x < W; x++)
+            if (hole[y * W + x] === 1) return left ? x : (() => { let m = x; for (let x2 = x; x2 < W; x2++) if (hole[y * W + x2] === 1) m = x2; return m; })();
+          return -1;
+        };
+        const colEdge = (x: number, top: boolean): number => {
+          for (let y = 0; y < H; y++)
+            if (hole[y * W + x] === 1) return top ? y : (() => { let m = y; for (let y2 = y; y2 < H; y2++) if (hole[y2 * W + x] === 1) m = y2; return m; })();
+          return -1;
+        };
+        const runs = [
+          longest((y) => rowEdge(y, true), H),
+          longest((y) => rowEdge(y, false), H),
+          longest((x) => colEdge(x, true), W),
+          longest((x) => colEdge(x, false), W),
+        ];
+        expect(Math.max(...runs), `seed ${seed} size ${burnSize}: straight edge runs L/R/T/B ${runs.join('/')}`).toBeLessThan(40);
+      }
+  });
+
   // Review Focus 2: a 1×1-block box and boxes hanging over each image corner keep coverage,
   // at the tightest sliders (size 0 rim 0) and the widest (size 1 rim 1, transparent)
   const EDGE: RectRegion[] = [
