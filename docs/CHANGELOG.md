@@ -4,6 +4,21 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.1.0 (2026-11-30)
+
+First public release, live at https://huldr.nomorenames.studio.
+
+- Feature: hide eyes and faces behind a real JPEG glitch. The area is erased for good first (averaged into coarse cells plus noise), then scrambled and corrupted, so nothing underneath can be recovered. Tests check this on every change.
+- Feature: Find eyes covers every face it finds with one tap, as one band or one box per eye, with or without eyebrows. It runs on the device.
+- Feature: Box, Paint and Erase tools; each box has New glitch and Delete.
+- Feature: Look: Glitch, Spill, Ragged edge, Block size S to XL (scaled to the photo), Colour (Auto, Colour, Mono), Shuffle pixels and Re-roll.
+- Feature: Save like an app: the share sheet on phones (Save to Photos), "Save as…" in Chrome, a download elsewhere. The JPEG carries no EXIF, GPS or thumbnail.
+- Feature: nothing leaves your device, and it works offline after the first visit. MediaPipe's usage statistics are stripped out of the build.
+- Feature: built phone-first: pinch zoom, a see-through Look sheet, one-time tips, three example photos.
+
+<details>
+<summary>Development log for 0.1.0</summary>
+
 - 2026-11-29 Feature: project scaffold (Vite, TypeScript, Vitest), seeded RNG, shared image and region types.
 - 2026-11-29 Feature: bleed effects (scanline tears, glitch streaks, pixel drags, jagged edge mask), with bands clipped to the canvas.
 - 2026-11-29 Feature: irreversible erase step (coarse cell averaging + seeded noise), region geometry, pixel scramble.
@@ -58,3 +73,6 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-29 Feature: each example thumbnail credits its photographer, linked to the photo on Unsplash.
 - 2026-11-30 Change: the start screen has a footer with the photo credits and the studio line; thumbnail captions removed.
 - 2026-11-30 Change: the start screen is centred.
+- 2026-11-30 Feature: the version number in the start screen footer, linked to its release.
+
+</details>

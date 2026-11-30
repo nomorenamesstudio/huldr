@@ -66,3 +66,11 @@ Expect the same family of look with a more abstract core in ours. `render.ts` al
 ## Deploying to GitHub Pages
 
 `.github/workflows/pages.yml` deploys on every push to `main` (and on manual dispatch): `npm ci`, `npm test`, `npm run build`, then it uploads `dist` and publishes it. One-time setup in the repo: Settings → Pages → Source: **GitHub Actions**. Nothing else to configure — asset paths are relative (`base: './'` in `vite.config.ts`), so the site works under `/huldr/` or any sub-path.
+
+## Releasing
+
+huldr uses semver: fixes bump the patch, features the minor, anything that changes how a saved photo looks for the same settings counts as a feature.
+
+1. Every change adds a dated line under `## Unreleased` in `docs/CHANGELOG.md`.
+2. To release, bump `version` in `package.json` (the start screen footer shows it), turn `## Unreleased` into `## X.Y.Z (date)` with a short summary on top, and leave a fresh empty `## Unreleased` above it.
+3. The owner approves the notes. Then push, wait for the Pages deploy, tag `vX.Y.Z` and publish a GitHub release with the same notes.

@@ -51,6 +51,7 @@ app.innerHTML = `
     <footer class="start-footer">
       <p id="photo-credits"></p>
       <p>Made with <span class="heart" aria-label="love">♥</span> by <a href="https://nomorenames.studio" target="_blank" rel="noopener">No More Names Studio</a></p>
+      <p class="version"><a href="https://github.com/nomorenamesstudio/huldr/releases/tag/v${__APP_VERSION__}" target="_blank" rel="noopener">v${__APP_VERSION__}</a></p>
     </footer>
   </section>
   <section class="editor" id="editor" hidden>
