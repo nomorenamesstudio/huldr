@@ -288,7 +288,7 @@ let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error)
 let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
 let busyTimer: ReturnType<typeof setTimeout> | undefined;
-/** a small spinner by the zoom buttons, only for renders slower than 0.3 s */
+/** a small spinner under the undo buttons, only for renders slower than 0.3 s */
 function renderBusy(on: boolean): void {
   clearTimeout(busyTimer);
   if (on) busyTimer = setTimeout(() => stage.classList.add('rendering'), 300);

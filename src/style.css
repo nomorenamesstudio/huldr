@@ -161,7 +161,8 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .stage::after {
   content: ''; position: absolute; z-index: 4; width: 18px; height: 18px; border-radius: 50%;
   border: 2px solid var(--bone); border-right-color: transparent; opacity: 0; pointer-events: none;
-  right: 23px; top: 140px; animation: spin 0.8s linear infinite; transition: opacity 0.2s;
+  left: calc(max(12px, env(safe-area-inset-left)) + 11px); top: 105px; /* under the undo pair */
+  animation: spin 0.8s linear infinite; transition: opacity 0.2s;
 }
 .stage.rendering::after { opacity: 0.85; }
 
@@ -376,7 +377,6 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
   .zoom [data-z='in'] { order: 3; }
   .zoom [data-z='fit'] { order: 4; }
   #toast { bottom: 110px; }
-  .stage::after { right: auto; top: auto; left: 228px; bottom: 31px; }
 
   .look-scrim { display: none !important; }
   .sheet.look {
