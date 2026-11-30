@@ -106,6 +106,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .seg { display: flex; background: var(--graphite); border-radius: var(--r-s); padding: 3px; gap: 2px; }
 .seg button { flex: 1; height: 34px; border-radius: 6px; font-size: 14px; color: var(--ash); white-space: nowrap; }
 .seg button:hover { color: var(--bone); }
+.seg button:has(.icon) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg button .icon { width: 16px; height: 16px; flex: none; }
 .seg button[aria-pressed='true'] { background: var(--bone); color: var(--ink); font-weight: 600; }
 .sw { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .toggle { width: 46px; height: 28px; border-radius: 999px; background: var(--rule); position: relative; flex: none; }

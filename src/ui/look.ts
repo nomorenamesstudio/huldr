@@ -101,13 +101,14 @@ export function mountLook(
   const analogRows: { el: HTMLElement; fx: AnalogEffect[] | null }[] = [];
   let effect: AnalogEffect = 'burn'; // one effect for the whole photo (owner, 2026-11-30)
 
-  function seg<T extends string>(label: string, items: readonly [T, string][], pick: (v: T) => void): { r: HTMLDivElement; set(v: T): void } {
+  function seg<T extends string>(label: string, items: readonly (readonly [T, string, string?])[], pick: (v: T) => void): { r: HTMLDivElement; set(v: T): void } {
     const r = row(`<div class="lab"><span>${label}</span><span class="val"></span></div><div class="seg" role="group" aria-label="${label}"></div>`);
     const g = r.querySelector('.seg')!;
-    const btns = items.map(([v, text]) => {
+    const btns = items.map(([v, text, icon]) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = text;
+      if (icon) b.innerHTML = `${icon}<span>${text}</span>`;
+      else b.textContent = text;
       b.dataset.v = v;
       b.addEventListener('click', () => pick(v));
       g.append(b);
@@ -121,7 +122,7 @@ export function mountLook(
     for (const r of glitchRows) r.hidden = on;
     for (const r of analogRows) r.el.hidden = !on || (r.fx !== null && !r.fx.includes(effect));
   }
-  const technique = seg('Technique', [['glitch', 'Glitch'], ['analog', 'Analog']] as const, (v) => {
+  const technique = seg('Technique', [['glitch', 'Glitch', ICON.glitch], ['analog', 'Analog', ICON.analog]] as const, (v) => {
     s.technique = v;
     technique.set(v);
     setAnalogMode(v === 'analog');
@@ -135,7 +136,7 @@ export function mountLook(
   });
 
   // Analog: the effect for every box, then only that effect's settings
-  const fxSeg = seg('Effect', [['burn', 'Burn'], ['tear', 'Tear'], ['scratch', 'Scratch']] as const, (v) => {
+  const fxSeg = seg('Effect', [['burn', 'Burn', ICON.flame], ['tear', 'Tear', ICON.tear], ['scratch', 'Scratch', ICON.scratch]] as const, (v) => {
     effect = v;
     fxSeg.set(v);
     setAnalogMode(true);
