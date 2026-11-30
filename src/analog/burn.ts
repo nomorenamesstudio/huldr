@@ -3,27 +3,25 @@ import { type Img, type Rect } from '../img.ts';
 import type { Rng } from '../rng.ts';
 import { backdropRgba } from './backdrop.ts';
 import { shade } from './height.ts';
-import { fbm, valueNoise, worley } from './noise.ts';
+import { fbm, valueNoise } from './noise.ts';
 import { patchesOf } from './patches.ts';
 import type { AnalogSettings, Core } from '../types.ts';
 
-/** One burn hole: a patch's main blob or a secondary spot. Rect mains are a
- *  per-bin polar outline — a lean base ellipse under three noise scales
- *  (2-3 big asymmetric lobes, 5-8 medium bumps, fine rags), floored bin-by-bin
- *  at the dilated containment profile so coverage stays exact while the
- *  tight outline stays organic; the spread-1 bays (where the burn did not
- *  reach) rest on a wavy smoothed envelope that never echoes the box, and a
- *  seeded dipole plus a guaranteed x push make one side reach clearly
- *  further than the other (owner: no mirror symmetry, no egg). Secondaries
- *  are free small polar blobs near the main hole, merging into it as bites
- *  (rect patches; painted spots stay clear so their union has no sharp
- *  junction); brush mains grow from the painted blocks' smooth field, one
- *  block out, so thin strokes stay thin and no outline follows a 16 px step.
- *  Zones inside out: char rim of wildly varying width with an ash lip
- *  at the edge (thin and crisp vs thick and crusty with bubbles), a
- *  melted-emulsion stretch inside the scorch band (few-px warp, glossy
- *  smears, blisters — some popped into craters), blotchy heat discolouration,
- *  faint halo. */
+/** One burn hole (one per patch since round 6). Rect holes are a per-bin polar
+ *  outline — a lean base ellipse under three noise scales (2-3 big asymmetric
+ *  lobes, 5-8 medium bumps, fine rags), floored bin-by-bin at the dilated
+ *  containment profile so coverage stays exact while the tight outline stays
+ *  organic; the spread-1 bays rest on a wavy smoothed envelope that never
+ *  echoes the box, and a seeded dipole plus a guaranteed x push make one side
+ *  reach clearly further than the other (owner: no mirror symmetry, no egg).
+ *  Brush holes grow from the painted blocks' smooth field, one block out, so
+ *  thin strokes stay thin and no outline follows a 16 px step.
+ *  Zones inside out: a near-black cracked char crust whose width swings from
+ *  hair-thin to a thick lumpy one, into which 2-5 irregular flaps of charred
+ *  paper curl; a melted-emulsion stretch (few-px warp, faint glossy smears, a
+ *  rare popped blister); an asymmetric scorch band (warm brown → tan → pale
+ *  yellow, wider on the seeded smoke side) carrying soot flecks; blotchy heat
+ *  discolouration; faint halo. */
 type Blob = {
   cx: number; cy: number;
   seed: number;
@@ -34,7 +32,11 @@ type Blob = {
   reach: number; // max hole radius + fine amp + 2
   rimW: number; // mean char rim width
   invM: number; // rim width noise feature scale
-  invBs: number; // rim bubble cell scale
+  invCrack: number; // coarse crackle cell scale
+  invGrain: number; // fine grain / crumb scale
+  invSoot: number; // soot speck cell scale
+  upX: number; // the side the scorch reaches further on (smoke rising)
+  upY: number;
   melt: boolean; // melted-emulsion zone (mains only: secondaries are too small)
   invW: number; // warp field scale
   invSm: number; // smear streak scale
@@ -321,11 +323,29 @@ function edgeFade(x: number, y: number, cw: number, ch: number): number {
   return e <= 1 ? 0 : Math.min(1, (e - 1) / 6);
 }
 
-/** The char rim's width at a pixel: one coarse full-range octave, so the rim
- *  runs thin and crisp in places and thick and crusty in others (0.25..2x the
- *  mean), never a uniform band. */
+/** The char rim's width at a pixel: a thresholded coarse octave, so the crust
+ *  runs hair-thin for long stretches and jumps to a thick lumpy one elsewhere
+ *  (round 6), plus a fine raggedness. Never below 6.5 px: the char immediately
+ *  around the hole is black everywhere in the references, and the 6 px char
+ *  band is what the colour test measures. */
 function rimWidth(x: number, y: number, b: Blob): number {
-  return b.rimW * (0.25 + 1.75 * valueNoise(x * b.invM, y * b.invM, b.seed + 913));
+  const n = valueNoise(x * b.invM, y * b.invM, b.seed + 913);
+  const n2 = valueNoise(x * b.invM * 3.1 + 7.7, y * b.invM * 3.1 - 3.3, b.seed + 917);
+  return Math.max(6.5, b.rimW * (0.12 + 1.2 * smooth01((n - 0.44) / 0.16) + 0.25 * n2));
+}
+
+/** Per-pixel outer edge of the scorch: irregular, and clearly wider on the
+ *  seeded "smoke rising" side, narrowing on the opposite one. */
+function scorchEnd(x: number, y: number, b: Blob, rw: number): number {
+  const dx = x - b.cx;
+  const dy = y - b.cy;
+  const R = Math.hypot(dx, dy) || 1e-3;
+  const side = Math.max(0, (dx * b.upX + dy * b.upY) / R); // 0 opposite, 1 on the up side
+  const n = valueNoise(x * b.invSc, y * b.invSc, b.seed + 555);
+  const n2 = valueNoise(x * b.invSc * 0.33 + 8.3, y * b.invSc * 0.33 - 4.9, b.seed + 557);
+  const n3 = valueNoise(x * b.invSc * 2.6 - 2.7, y * b.invSc * 2.6 + 6.1, b.seed + 559);
+  const reach = Math.min(1.65, (0.3 + 0.95 * n) * (0.62 + 0.6 * side) * (0.7 + 0.5 * n2 + 0.25 * n3));
+  return rw + b.scorchBand * reach;
 }
 
 const smooth01 = (v: number): number => {
@@ -344,15 +364,100 @@ const softCap = (v: number, cap: number, knee: number): number => {
   return cap - knee + knee * u * u;
 };
 
-// scorch tint stops (lead round 4): near-black char edge → dark brown →
-// amber/yellow → faint yellowed paper, blended TOWARD the target so dark
-// subjects lighten visibly — a multiply-only tint vanishes on dark skin
+/** 32-bit avalanche hash of a lattice cell (noise.ts keeps its hash private;
+ *  the char only needs cell identity, and Voronoi cells are discontinuous by
+ *  nature). */
+function cellHash(i: number, j: number, seed: number): number {
+  let h = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(j ^ 0xc2b2ae35, 0x27d4eb2f) ^ Math.imul(seed | 0, 0x165667b1);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39);
+  h ^= h >>> 15;
+  return h >>> 0;
+}
+const cellUnit = (i: number, j: number, seed: number): number => cellHash(i, j, seed) / 4294967296;
+
+/** Nearest and second-nearest feature-point distance (cell units) plus the
+ *  nearest cell's random value. d2-d1 is ~0 on a cell boundary: the crack. */
+const VORO = { d1: 0, d2: 0, id: 0 };
+function voroAt(x: number, y: number, seed: number): typeof VORO {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  let d1 = 1e9;
+  let d2 = 1e9;
+  let id = 0;
+  for (let j = yi - 2; j <= yi + 2; j++) {
+    for (let i = xi - 2; i <= xi + 2; i++) {
+      const dx = x - (i + cellUnit(i, j, seed));
+      const dy = y - (j + cellUnit(i, j, seed ^ 0x68bc21eb));
+      const d = dx * dx + dy * dy;
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+        id = cellUnit(i, j, seed ^ 0x5bd1e995);
+      } else if (d < d2) {
+        d2 = d;
+      }
+    }
+  }
+  VORO.d1 = Math.sqrt(d1);
+  VORO.d2 = Math.sqrt(d2);
+  VORO.id = id;
+  return VORO;
+}
+
+/** Cracked char surface at one pixel (vision review round 6): two Voronoi
+ *  crackle scales (coarse lumps, a finer network in patches) give cells of very
+ *  different sizes with thin lighter cracks between them; each coarse cell is
+ *  lifted by its own random amount, some with a lump or a crumb on top.
+ *  Returns the height for shade() (the print light turns the lifted cells and
+ *  their raised top-left edges glossy) plus the lift and crack the colour pass
+ *  reuses. */
+const CHAR = { h: 0, lift: 0, crack: 0 };
+function charSurface(x: number, y: number, b: Blob): typeof CHAR {
+  const c = voroAt(x * b.invCrack, y * b.invCrack, b.seed + 4211);
+  const crackC = 1 - smooth01((c.d2 - c.d1) / 0.12);
+  const lift = c.id;
+  // the fine network only opens up in patches, so cell sizes vary a lot
+  const region = valueNoise(x * b.invCrack * 0.24 + 3.1, y * b.invCrack * 0.24 - 5.3, b.seed + 4301);
+  const f = voroAt(x * b.invCrack * 4.6 + 11.3, y * b.invCrack * 4.6 - 7.7, b.seed + 4217);
+  const crackF = 1 - smooth01((f.d2 - f.d1) / 0.16);
+  const crack = Math.max(crackC, crackF * smooth01((region - 0.42) / 0.3) * 0.45);
+  const lump = lift > 0.72 ? 0.75 * smooth01((0.55 - c.d1) / 0.3) : 0;
+  const crumb = smooth01((0.34 - f.d1) / 0.24) * (f.id > 0.55 ? 0.5 : 0.15);
+  CHAR.h =
+    0.3 +
+    1.5 * lift +
+    1.0 * lump +
+    1.6 * crumb +
+    0.5 * (fbm(x * b.invGrain, y * b.invGrain, b.seed + 4337, 2) - 0.5) * 2 -
+    1.0 * crack;
+  CHAR.lift = lift;
+  CHAR.crack = crack;
+  return CHAR;
+}
+
+/** Soot falling out of the smoke: 1-4 px dark flecks and crumbs in the scorch
+ *  zone, far denser near the char (u = 0 at the char edge, 1 at the fade). */
+function sootAt(x: number, y: number, b: Blob, u: number): number {
+  const near = 1 - u;
+  const v = voroAt(x * b.invSoot, y * b.invSoot, b.seed + 6101);
+  if (v.id > 0.6 && v.d1 < 0.12 + 0.14 * v.id) return (0.24 + 0.32 * v.id) * (0.45 + 0.55 * near);
+  return valueNoise(x * 0.55, y * 0.55, b.seed + 6203) > 0.92 - 0.03 * near ? 0.26 : 0;
+}
+
+// scorch tint stops (round 6): the char is black, so the warm ramp only starts
+// in the scorch — dark brown → tan → pale yellow, blended TOWARD the target so
+// dark subjects lighten visibly (a multiply-only tint vanishes on dark skin)
 const STAIN: readonly (readonly [number, number, number])[] = [
-  [58, 40, 26],
-  [122, 78, 42],
-  [206, 158, 88],
-  [228, 206, 150],
+  [96, 56, 28],
+  [152, 96, 50],
+  [206, 166, 110],
+  [236, 218, 172],
 ];
+// the thin, slightly grey ash that sits in the char's cracks
+const ASH = [1, 0.95, 0.88] as const;
 // heat halo: slight warmth only
 const WARM = [0.035, 0.006, -0.028];
 // colour-separation hints inside the scorch band (owner: a hint, never a wash)
@@ -360,20 +465,20 @@ const MAGENTA = [0.05, -0.025, 0.06];
 const CYAN = [-0.035, 0.015, 0.055];
 
 /**
- * Burn (plan Task 3): film melting in a projector gate. Per 8-connected hide
- * patch one organically lobed hole showing the backdrop — rect patches as a
- * per-bin polar outline with 2-3 big asymmetric lobes plus 5-8 medium bumps
- * (containment-floored, so it never echoes the box), brush patches as a lobed
- * growth from the painted blocks' rounded field — plus 1-3 seeded secondary
- * spots (bites merging into a box's outline or small separate scorch holes,
- * each with its own rim). Around every hole: a crusty char rim whose width
- * varies wildly along the edge, a melted-emulsion stretch (few-px warp of the
- * photo, glossy smears, blisters — some popped into craters), a scorch band
- * that browns the photo with an irregular, blotchy reach (amber staining,
- * magenta/cyan hints, desaturated grey-brown patches) and a faint warm halo.
- * Every tint fades to exactly the original well inside the canvas. Draws in
- * place on the canvas crop `o` and reads only the erased and softened crop,
- * the settings and the rng, so applyAnalog's detail-independence argument holds.
+ * Burn (plan Task 3, vision round 6): film melting in a projector gate. Per
+ * 8-connected hide patch one organically lobed hole showing the backdrop —
+ * rect patches as a per-bin polar outline with 2-3 big asymmetric lobes plus
+ * 5-8 medium bumps (containment-floored, so it never echoes the box), brush
+ * patches as a lobed growth from the painted blocks' rounded field. Around
+ * every hole: a near-black char crust of wildly varying width (Voronoi crackle
+ * cells of very different sizes, lifted and shaded, crumbling a few px into the
+ * hole), 2-5 curled char flaps outside the hidden box, a melted-emulsion
+ * stretch (few-px warp, faint smears, a rare popped blister), an asymmetric
+ * scorch band that browns/lifts the photo with soot flecks, and a faint warm
+ * halo. Every tint fades to exactly the original well inside the canvas.
+ * Draws in place on the canvas crop `o` and reads only the erased and softened
+ * crop, the settings and the rng, so applyAnalog's detail-independence argument
+ * holds.
  */
 export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng): void {
   const cw = o.width;
@@ -388,13 +493,31 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
   const unionHole = new Uint8Array(n);
   const claim = new Uint8Array(n);
 
+  // the hidden pixels in canvas coords (hidePixels, union of every patch): the
+  // curled flaps may cover the hole's backdrop but never one of these, or
+  // coverage breaks
+  const blocked = new Uint8Array(n);
+  {
+    const cols = Math.ceil((c.core.x1 - c.core.x0) / c.b);
+    const rows = Math.ceil((c.core.y1 - c.core.y0) / c.b);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        if (c.hide !== null && c.hide[j * cols + i] === 0) continue;
+        const x0 = Math.max(0, c.core.x0 + i * c.b - canvas.x0);
+        const x1 = Math.min(cw, Math.min(c.core.x0 + (i + 1) * c.b, c.core.x1) - canvas.x0);
+        const y0 = Math.max(0, c.core.y0 + j * c.b - canvas.y0);
+        const y1 = Math.min(ch, Math.min(c.core.y0 + (j + 1) * c.b, c.core.y1) - canvas.y0);
+        for (let y = y0; y < y1; y++) blocked.fill(1, y * cw + x0, y * cw + x1);
+      }
+    }
+  }
+
   // apply.ts's burn canvas pad (0.6 × core long side, review round 2),
   // recomputed to tell mid-photo canvas sides (the zones must end inside
   // those) from image-clipped sides, where the burn runs off the photo
   const padCanvas = padOf(c, 'burn');
   const mid = (v: number, want: number) => v === want;
   const polar = c.hide === null; // rect patches: the polar model; brush: the field model
-  const bubbleAmp = 0.8 + 0.6 * a.burnRim;
   const k = a.burnSize;
   const baseOff = c.b; // the rounded base's level set, one block out (>= 0.75 block)
   const blurR = Math.max(4, Math.round(0.375 * c.b)); // smooths every block corner into a curve
@@ -424,10 +547,15 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     const fMed = 0.8 + 0.45 * rng.random();
     const aDraw = 0.22 + 0.18 * rng.random(); // big-lobe amplitude, share of the radius
     const Am = 0.06 + 0.07 * rng.random(); // medium-bump amplitude share
+    // smoke rises: the scorch reaches clearly further on one seeded, mostly
+    // upward side and narrows on the opposite one (round 6)
+    const upAng = -Math.PI / 2 + (rng.random() - 0.5) * 1.3;
+    const upX = Math.cos(upAng);
+    const upY = Math.sin(upAng);
 
     // scorch (review round 2): 6-25 px, scaled with the hole and burnRim, visible
     const scorchOf = (holeR: number, soft: number): number =>
-      Math.min(Math.max(6, 0.055 * (1 + a.burnRim) * holeR), 25 * (0.6 + 0.4 * a.burnRim), soft);
+      Math.min(Math.max(8, 0.09 * (1 + a.burnRim) * holeR), 45 * (0.6 + 0.4 * a.burnRim), soft);
 
     let main: Blob;
     let pad = 0;
@@ -452,7 +580,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       const ry = Math.min(roomY, roomYr);
       const fineAmp = Math.min(2 + 0.015 * (ax + ay), 10);
       // owner: the rim read tight even at max; it now grows with the hole too
-      const rimW = Math.min(3 + 22 * a.burnRim + 0.12 * a.burnRim * 0.5 * (ax + ay), 0.25 * Math.max(4, Math.min(rx, ry)));
+      const rimW = Math.min(5 + 32 * a.burnRim + 0.12 * a.burnRim * 0.5 * (ax + ay), 0.28 * Math.max(4, Math.min(rx, ry)));
       const haloBand = Math.max(0, Math.min(0.05 * Math.max(ax, ay) + 3, 0.12 * Math.min(rx, ry)));
       // how softly a lobe eases into the canvas margin before the cap
       const knee = Math.min(110, Math.max(45, 0.3 * Math.min(rx, ry)));
@@ -468,7 +596,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       // with the hole — a thin one disappears at viewing size; the minimum
       // only binds boxes small enough that a fixed band would crowd the canvas
       const soft = Math.max(0, Math.min(rx, ry) - 5 - 2.05 * rimW - haloBand - fineAmp - 2);
-      const scorchBand = Math.max(0, Math.min(Math.max(12, 0.17 * Math.max(ax, ay)) * (0.8 + 0.4 * a.burnRim), 90, 0.75 * soft));
+      const scorchBand = Math.max(0, Math.min(Math.max(10, 0.1 * Math.max(ax, ay)) * (0.8 + 0.4 * a.burnRim), 60, 0.75 * soft));
       // the spread-1 padding: puts the full outline at roughly 1.6-2x the
       // box's long side across (owner); lobes and dipole are clamped per bin
       // against the canvas sides instead of shrinking to fit
@@ -529,8 +657,12 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         invF: 1 / Math.min(30, Math.max(10, 0.06 * (ax + ay))),
         reach: rMax + fineAmp + 2,
         rimW,
-        invM: 1 / Math.max(10, 0.35 * rMax),
-        invBs: 1 / Math.min(14, Math.max(6, rimW * 1.3)),
+        invM: 1 / Math.max(10, 0.22 * rMax),
+        invCrack: 1 / Math.min(44, Math.max(12, rimW * 0.8)),
+        invGrain: 1 / 2.5,
+        invSoot: 1 / 8,
+        upX,
+        upY,
         melt: true,
         invW: 1 / Math.max(8, 0.5 * scorchBand + 4),
         invSm: 1 / Math.max(6, 0.3 * scorchBand + 3),
@@ -588,8 +720,12 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         invF: 1 / Math.max(6, Math.min(16, 0.09 * S + 5)),
         reach: baseR + k * pad + growMax + 2,
         rimW,
-        invM: 1 / Math.max(10, 0.35 * holeR),
-        invBs: 1 / Math.min(14, Math.max(6, rimW * 1.3)),
+        invM: 1 / Math.max(10, 0.22 * holeR),
+        invCrack: 1 / Math.min(44, Math.max(12, rimW * 0.8)),
+        invGrain: 1 / 2.5,
+        invSoot: 1 / 8,
+        upX,
+        upY,
         melt: true,
         invW: 1 / Math.max(6, 0.35 * scorchBand + 2),
         invSm: 1 / Math.max(6, 0.3 * scorchBand + 3),
@@ -603,66 +739,11 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
       };
     }
 
-    // secondary burns (owner): 1-3 seeded spots near the main hole — placed
-    // inside its outline they merge as bites, further out they stand alone as
-    // small scorch holes; each with its own rim and scorch, never covering
-    // anything (containment is the main blob's job alone)
+    // Round 6 drops the satellite burns: against the black crust a separate
+    // little hole reads as a fried egg (its own round char ring plus a scorch
+    // ring), and the refs show one ragged hole per burn. Kept as an empty list
+    // so the phase loops stay blob-generic.
     const secs: Blob[] = [];
-    const holeR = main.reach;
-    const nSec = holeR >= 25 ? Math.min(3, 1 + Math.floor(3 * rng.random() * Math.min(1, holeR / 140))) : 0;
-    for (let s = 0; s < nSec; s++) {
-      const sSeed = rng.randrange(0x7fffffff);
-      const ang = 2 * Math.PI * rng.random();
-      // a rect spot inside the outline merges as a bite; on the rounded brush
-      // base a bite leaves a sharp junction in the union, so painted spots stay
-      // clear of the main hole and read as their own little burns
-      const distF = polar ? 0.5 + 0.9 * rng.random() : 1.25 + 0.45 * rng.random();
-      const sRf = 0.05 + 0.06 * rng.random();
-      const A2 = 0.3 + 0.25 * rng.random();
-      const rimF = 0.45 + 0.3 * rng.random();
-      const scF = 0.6 + 0.5 * rng.random();
-      const sR = Math.max(5, sRf * holeR);
-      const n2 = angularNoise(0.45 + 0.3 * ((sSeed % 13) / 13), sSeed ^ 0x71a2bf3);
-      const m2 = angularNoise(1.1, sSeed ^ 0x3c9c2f7d);
-      const rimW2 = Math.max(1.5, rimF * main.rimW);
-      const scorch2 = Math.max(3, scF * main.scorchBand);
-      // a real scorch ring, not a dot: each spot browns a visible band around itself
-      const halo2 = Math.max(4, Math.min(0.6 * main.haloBand, 0.08 * sR + 2));
-      const fineAmp2 = Math.min(2 + 0.02 * sR, 5);
-      const r2 = new Float32Array(NB);
-      let rMax2 = 0;
-      for (let bn = 0; bn < NB; bn++) {
-        const nl = 2 * n2[bn]! - 1;
-        const nm = 2 * m2[bn]! - 1;
-        const rT2 = sR * (1.05 + 0.5 * (0.5 + 0.5 * (0.62 * nl + 0.38 * nm)));
-        const rF2 = Math.max(sR * (1 + A2 * nl + 0.12 * nm), 0.55 * sR);
-        const rr = rT2 + (rF2 - rT2) * k;
-        r2[bn] = rr;
-        if (rr > rMax2) rMax2 = rr;
-      }
-      const reach2 = rMax2 + fineAmp2 + 2;
-      // keep every zone of the spot clear of the canvas ring (owner: inside
-      // the canvas like everything else)
-      const M = 3 + reach2 + 2.05 * rimW2 + 1.65 * scorch2 + halo2;
-      const sx = cx + Math.cos(ang) * distF * holeR;
-      const sy = cy + Math.sin(ang) * distF * holeR;
-      if (sx < M || sx > cw - M || sy < M || sy > ch - M) continue; // no room for this seed
-      secs.push({
-        cx: sx, cy: sy, seed: sSeed, r: r2, containS: null, fineAmp: fineAmp2,
-        invF: 1 / Math.max(5, 0.3 * sR),
-        reach: reach2,
-        rimW: rimW2,
-        invM: 1 / Math.max(8, 0.5 * sR),
-        invBs: 1 / Math.min(14, Math.max(5, rimW2 * 1.3)),
-        melt: false,
-        invW: 0, invSm: 0, invB1: 0, invB2: 0,
-        invD: 1 / Math.max(10, 0.7 * scorch2),
-        invD2: 1 / Math.max(16, 1.5 * scorch2),
-        scorchBand: scorch2,
-        invSc: 1 / (18 + 0.4 * sR),
-        haloBand: halo2,
-      });
-    }
 
     return { mask, bx0, by0, bx1, by1, cx, cy, seed, polar, k, main, secs, sd: polar ? null : sd, nLow, nMed, pad, bulge, lobeAmp, medAmp, bayAmp, invBay };
   });
@@ -714,6 +795,138 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     ];
   };
 
+  /** Curled flaps of charred paper sticking into the hole (round 6): a seeded
+   *  tongue growing from the hole edge inward, rooted where the hole runs
+   *  clearly past the hidden box. Hidden pixels are never touched, so coverage
+   *  stays exact; the print light puts a thin glossy highlight on the flap's
+   *  upper-left edge, and it drops a soft shadow on the backdrop below-right. */
+  const drawFlaps = (p: Patch, b: Blob, dMap: Float32Array, x0: number, y0: number, bw: number, bh: number): void => {
+    // Transparent keeps every alpha-0 pixel paper-coloured, so a flap can never
+    // be drawn there; small brush holes stay flap-free too (a near-hole-sized
+    // tongue can pinch the outline into crumbs the blockiness test rejects)
+    if (da === 0 || b.reach < 26 || (!p.polar && b.reach < 120)) return;
+    const pr = (k: number): number => cellUnit(k + 1, 31337, b.seed);
+    const halfW = Math.max(1, (p.bx1 - p.bx0) / 2);
+    const halfH = Math.max(1, (p.by1 - p.by0) / 2);
+    // how far the hole edge is from the blob centre along a direction
+    const scan = (ux: number, uy: number): number => {
+      let last = 0;
+      for (let R = 3; R <= b.reach + 2; R += 2) {
+        const xx = Math.round(b.cx + ux * R);
+        const yy = Math.round(b.cy + uy * R);
+        if (xx < 1 || yy < 1 || xx >= cw - 1 || yy >= ch - 1) break;
+        if (distAt(xx, yy, yy * cw + xx, p, b) <= 0) last = R;
+        else if (R - last > 6) break;
+      }
+      return last;
+    };
+    const flapH = new Float32Array(bw * bh);
+    let any = false;
+    const nWant = 2 + Math.floor(pr(0) * 4); // 2-5 flaps per hole
+    for (let f = 0; f < nWant; f++) {
+      // pick the roomiest of a few seeded angles: the flap must sit where the
+      // hole extends past the box, or almost all of it would be hidden
+      let bestOver = 0;
+      let bestAng = 0;
+      for (let a = 0; a < 5; a++) {
+        const ang = 2 * Math.PI * (pr(10 + f * 5 + a) + 0.19 * f);
+        const ux = Math.cos(ang);
+        const uy = Math.sin(ang);
+        const boxR = Math.min(halfW / Math.max(1e-6, Math.abs(ux)), halfH / Math.max(1e-6, Math.abs(uy)));
+        const over = scan(ux, uy) - boxR;
+        if (over > bestOver) {
+          bestOver = over;
+          bestAng = ang;
+        }
+      }
+      if (bestOver < 5) continue;
+      const ux = Math.cos(bestAng);
+      const uy = Math.sin(bestAng);
+      const inX = -ux; // inward
+      const inY = -uy;
+      const crX = -uy; // across
+      const crY = ux;
+      const re = scan(ux, uy);
+      const L = Math.max(10, Math.min(bestOver * (0.7 + 0.7 * pr(2 + f)), 0.7 * re, 80));
+      const wa = L * (0.3 + 0.35 * pr(3 + f));
+      const curl = (2 * pr(4 + f) - 1) * L * 0.32;
+      const lift = 0.9 + 0.9 * pr(5 + f);
+      const ax = b.cx + ux * (re - 2);
+      const ay = b.cy + uy * (re - 2);
+      const ex = ax + inX * L;
+      const ey = ay + inY * L;
+      const m = wa + Math.abs(curl) + 3;
+      const fx0 = Math.max(x0, Math.floor(Math.min(ax, ex) - m));
+      const fx1 = Math.min(x0 + bw, Math.ceil(Math.max(ax, ex) + m));
+      const fy0 = Math.max(y0, Math.floor(Math.min(ay, ey) - m));
+      const fy1 = Math.min(y0 + bh, Math.ceil(Math.max(ay, ey) + m));
+      for (let y = fy0; y < fy1; y++) {
+        for (let x = fx0; x < fx1; x++) {
+          const i = y * cw + x;
+          if (blocked[i] === 1) continue; // coverage: never on a hidden pixel
+          const li = (y - y0) * bw + (x - x0);
+          // strictly inside the hole: the exact-backdrop edge row stays intact,
+          // or a flap could flatten the hole's outline along the box side
+          if (dMap[li]! > -1.2) continue;
+          const qx = x - ax;
+          const qy = y - ay;
+          const along = qx * inX + qy * inY;
+          if (along < -1.5 || along > L) continue;
+          const across = qx * crX + qy * crY;
+          // the free edge is ragged: each across line has its own length
+          const tip = L * (0.55 + 0.28 * valueNoise(across * 0.045, f * 7.3, b.seed + 1471) + 0.17 * valueNoise(across * 0.22, f * 3.1, b.seed + 1477));
+          if (along > tip) continue;
+          const tt = along > 0 ? along / Math.max(1, tip) : 0;
+          const wob = 0.7 + 0.6 * valueNoise(along * 0.1 + f * 13.7, across * 0.14, b.seed + 1411);
+          const half = wa * (1 - 0.32 * tt) * wob;
+          if (half <= 0.5) continue;
+          const e = Math.abs(across - curl * Math.sin(tt * Math.PI * 0.85)) / half;
+          if (e > 1) continue;
+          // a curled, crumpled sheet: a ridge along its middle, lumps on top
+          const hf =
+            lift * (1 - 0.6 * e * e) * (0.5 + 0.5 * Math.sin(Math.PI * Math.min(1, tt * 1.25))) +
+            0.6 * (valueNoise(x * 0.08, y * 0.08, b.seed + 1451) - 0.5) +
+            0.35 * (valueNoise(x * 0.2, y * 0.2, b.seed + 1453) - 0.5);
+          if (hf > flapH[li]!) flapH[li] = hf;
+          any = true;
+        }
+      }
+    }
+    if (!any) return;
+    const fLit = shade(flapH, bw, bh, 1.3);
+    for (let y = y0; y < y0 + bh; y++) {
+      for (let x = x0; x < x0 + bw; x++) {
+        const i = y * cw + x;
+        const li = (y - y0) * bw + (x - x0);
+        const d = dMap[li]!;
+        const q = i * 4;
+        if (d <= -1.2 && blocked[i] === 0 && flapH[li] === 0) {
+          // soft shadow on the backdrop, cast below-right
+          let sh = 0;
+          if (x - x0 >= 2 && y - y0 >= 2) sh = flapH[li - 2 * bw - 2]!;
+          if (x - x0 >= 2 && y - y0 >= 3 && flapH[li - 3 * bw - 2]! > sh) sh = flapH[li - 3 * bw - 2]!;
+          if (sh > 0.02) {
+            const cg = 1 - 0.42 * Math.min(1, sh);
+            o.data[q] *= cg;
+            o.data[q + 1] *= cg;
+            o.data[q + 2] *= cg;
+          }
+        }
+        if (flapH[li] === 0 || blocked[i] === 1) continue;
+        const kk = fLit[li]!;
+        const hi = Math.max(0, kk - 1.14);
+        const base = 7 + 6 * Math.min(1.4, flapH[li]!);
+        // the flap's own silhouette edge, lit from the top-left: a thin glossy
+        // rim along whichever side faces up-left
+        const lip = flapH[li]! > 0.15 ? Math.max(0, 1 - Math.abs(flapH[li]! - 0.35) / 0.35) : 0;
+        for (let ch2 = 0; ch2 < 3; ch2++) {
+          const c = base * (0.8 + 0.3 * kk) + hi * (ch2 === 0 ? 72 : ch2 === 1 ? 66 : 58) + lip * (ch2 === 0 ? 34 : ch2 === 1 ? 31 : 26);
+          o.data[q + ch2] = c * 0.92 + 0.08 * o.data[q + ch2]!;
+        }
+      }
+    }
+  };
+
   // phase 1: the exact union of all holes (mains and secondaries), so one
   // blob's rim, scorch or halo can never tint another blob's hole (coverage:
   // those pixels must stay the exact backdrop colour)
@@ -741,6 +954,8 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     if (bw <= 0 || bh <= 0) return;
     const dMap = new Float32Array(bw * bh);
     const hMap = new Float32Array(bw * bh);
+    const cLift = new Float32Array(bw * bh); // char cell lift, for the colour pass
+    const cCrack = new Float32Array(bw * bh); // char crack amount
     // the melted-emulsion stretch ends inside the scorch band, per pixel
     const mMap = b.melt ? new Float32Array(bw * bh) : null; // melt end, 0 = not in the melt
     const bMap = b.melt ? new Float32Array(bw * bh) : null; // blister dome, negative = popped
@@ -758,8 +973,6 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
     // same-size dots read as a stamp brush)
     const bC = Math.cos(((b.seed % 23) / 23) * Math.PI);
     const bS = Math.sin(((b.seed % 23) / 23) * Math.PI);
-    const bStr1 = 1 + 1.6 * ((b.seed % 11) / 11);
-    const bStr2 = 1 + 2.2 * ((b.seed % 17) / 17);
 
     // pass 1: hole backdrop + rim/melt height map (d stashed for pass 2)
     for (let y = y0; y < y1; y++) {
@@ -778,38 +991,38 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         }
         const rw = rimWidth(x, y, b);
         if (d <= rw) {
-          const dome = Math.max(0, 1 - worley(x * b.invBs, y * b.invBs, b.seed ^ 0x5bd1e995) / 0.62);
-          // lifted char lip at the hole edge + blisters, crusty only where the rim runs thick
-          hMap[li] = 1.3 * (1 - d / rw) ** 2 + bubbleAmp * Math.min(1.6, rw / b.rimW) * dome * dome;
+          // cracked, crumbly char crust: lifted Voronoi cells with thin
+          // shadowed cracks, no round blisters (round 6)
+          const s = charSurface(x, y, b);
+          hMap[li] = s.h;
+          cLift[li] = s.lift;
+          cCrack[li] = s.crack;
           continue;
         }
         if (!b.melt) continue;
-        // the melt stretch: reach varies a lot around the hole (owner)
-        const end = rw + b.scorchBand * (0.3 + 1.5 * valueNoise(x * b.invSc, y * b.invSc, b.seed + 555));
+        // the melt stretch: reach varies a lot around the hole (owner), wider
+        // on the smoke side
+        const end = scorchEnd(x, y, b, rw);
         const meltEnd = rw + (end - rw) * (0.45 + 0.5 * valueNoise(x * b.invSc * 0.8 + 11, y * b.invSc * 0.8 - 7, b.seed + 333));
         if (d > meltEnd) continue;
         mMap![li] = meltEnd;
         const fo = smooth01(1 - (d - rw) / (meltEnd - rw));
-        // raised emulsion blisters: fbm islands at two scales, elongated along
-        // a seeded direction, denser near the rim, a few larger ones further
-        // out, some popped into craters — sized to read at phone viewing
-        // distance (lead round 4)
-        const mask = valueNoise(x * b.invD2, y * b.invD2, b.seed + 202);
+        // heat blisters are rare now and vary wildly in size: one soft island
+        // per patch of hot emulsion, most of them popped (round 6)
+        const sel = valueNoise(x * b.invD2 * 0.7 + 5.3, y * b.invD2 * 0.7 - 2.1, b.seed + 208);
         const bu = x * bC - y * bS;
         const bv = x * bS + y * bC;
-        const dome1 = smooth01((fbm(bu * bStr1 * b.invB1, bv * b.invB1, b.seed + 31, 2) - 0.62) / 0.14) * fo * smooth01((mask - 0.3) / 0.25);
-        const dome2 = smooth01((fbm(bu * bStr2 * b.invB2, bv * b.invB2, b.seed + 87, 2) - 0.66) / 0.13) * (1 - fo) * smooth01((mask - 0.5) / 0.25);
-        const dm = dome1 * 1.5 + dome2 * 1.9;
-        const pop = valueNoise(x * b.invB2, y * b.invB2, b.seed + 5) > 0.78;
+        const dm = smooth01((sel - 0.72) / 0.1) * fo * (0.7 + 1.4 * valueNoise(bu * b.invB1, bv * b.invB1, b.seed + 31));
+        const pop = valueNoise(bu * b.invB2, bv * b.invB2, b.seed + 5) > 0.8;
         bMap![li] = pop ? -dm : dm;
-        hMap[li] += pop ? -0.75 * dm : dm;
-        // glossy smears: fbm bands elongated along a seeded direction
+        hMap[li] += pop ? -0.45 * dm : 0.7 * dm;
+        // faint glossy smears: fbm bands elongated along a seeded direction
         const sm = fbm((x * ca - y * sa) * b.invSm * 3.4, (x * sa + y * ca) * b.invSm, b.seed + 131, 2);
         const ridge = smooth01(0.5 - Math.abs(sm - 0.5) * 3.2) * fo;
-        hMap[li] += 0.55 * ridge * ridge;
+        hMap[li] += 0.3 * ridge * ridge;
       }
     }
-    const light = shade(hMap, bw, bh, 1.3);
+    const light = shade(hMap, bw, bh, 1.9);
 
     // snapshot after pass 1 (holes punched): the melt warp reads it, so the
     // photo slides a few px without dragging anything pass-2 wrote
@@ -837,22 +1050,34 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           if (fade <= 0) continue;
           const t = d / rw;
           const kk = Math.min(2.1, Math.max(0.3, light[li]));
-          // ash lip at the hottest edge: paper -> ash -> char -> scorch, the
-          // zone order of a real burn (vision review round 5)
-          const ash = 1 - smooth01((t - 0.16) / 0.14);
+          const lift = cLift[li]!;
+          const crack = cCrack[li]!;
+          // matte, near-black char: cells hold different greys, the cracks
+          // between them are thin lighter ash lines, and the print light puts
+          // a soft gloss on the raised cells' top-left edges
+          const lit = 0.82 + 0.3 * kk;
+          const spec = 36 * Math.max(0, kk - 1.1);
+          // raised cells dry to a grey ash sheen, as in the photos
+          const ashTop = 30 * smooth01((hMap[li]! - 0.8) / 0.6);
+          // a scatter of pale ash specks on the smoked surface
+          const fleck = valueNoise(x * 0.42, y * 0.42, b.seed + 4409) > 0.89 ? 20 : 0;
+          const glow = crack * (9 + 8 * lift);
+          const edgeAsh = (1 - smooth01(t / 0.08)) * crack * 16;
+          // the hottest edge is the blackest: a little lift toward the scorch
+          const body = 1 - 0.22 * (1 - t);
           for (let ch2 = 0; ch2 < 3; ch2++) {
-            // char keeps a whisper of the photo's own texture: it darkened,
-            // it did not get painted over (vision review round 4)
-            let char = ((ch2 === 0 ? 9 + 73 * t : ch2 === 1 ? 6 + 40 * t : 4 + 20 * t) + 0.15 * o.data[q + ch2]) * kk; // near black -> dark brown
-            if (ash > 0) char = char * (1 - ash) + ((ch2 === 0 ? 168 : ch2 === 1 ? 158 : 146) + 0.3 * o.data[q + ch2]) * 0.62 * kk * ash;
-            o.data[q + ch2] = o.data[q + ch2] * (1 - fade) + char * fade;
+            const photo = o.data[q + ch2]!;
+            let char =
+              (6 + 8 * lift * (0.85 + 0.15 * t)) * body * lit + spec + (ashTop + fleck) * ASH[ch2]! + glow * ASH[ch2]! + edgeAsh * ASH[ch2]!;
+            char *= 0.92 + 0.16 * (photo / 255); // a whisper of the paper's texture
+            o.data[q + ch2] = photo * (1 - fade) + char * fade;
           }
           claim[i] = 1;
           continue;
         }
         // the scorch reaches further where the heat did: noisy band width,
-        // thinned to nothing before a mid-photo canvas side
-        let end = rw + b.scorchBand * (0.3 + 1.5 * valueNoise(x * b.invSc, y * b.invSc, b.seed + 555));
+        // wider on the seeded smoke side, thinned before a mid-photo canvas side
+        let end = scorchEnd(x, y, b, rw);
         if (mL) end = Math.min(end, x - 3);
         if (mR) end = Math.min(end, cw - 4 - x);
         if (mT) end = Math.min(end, y - 3);
@@ -867,7 +1092,7 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
             // melted emulsion ran: the photo is smeared and pulled toward
             // the hole a few px (lead round 4), fading out
             const fo = smooth01(1 - (d - rw) / (meltEnd - rw));
-            const wamp = 7 * fo * fade;
+            const wamp = 3.2 * fo * fade;
             if (wamp > 0.05) {
               const dx = x - b.cx;
               const dy = y - b.cy;
@@ -885,9 +1110,9 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
                 o.data[q + 3] = snap![sq + 3];
               }
             }
-            // shaded relief of blisters and smears (top-left light, like the
-            // rim; stronger than the rim — blisters must read at phone size)
-            const g = 1 + (light[li]! - 1) * 1.15 * fade;
+            // shaded relief of the heat blisters and smears (subtler than the
+            // char, which must read first — round 6)
+            const g = 1 + (light[li]! - 1) * 0.6 * fade;
             o.data[q] *= g;
             o.data[q + 1] *= g;
             o.data[q + 2] *= g;
@@ -897,12 +1122,12 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
               const dome = -bl;
               if (dome > 0.45) {
                 const t2 = (dome - 0.45) / 0.55;
-                const cg = 1 - 0.5 * t2 * t2 * fade;
+                const cg = 1 - 0.35 * t2 * t2 * fade;
                 o.data[q] *= cg;
                 o.data[q + 1] *= cg;
                 o.data[q + 2] *= cg;
               } else if (dome > 0.12) {
-                const cg = 1 + 0.14 * smooth01((dome - 0.12) / 0.33) * fade;
+                const cg = 1 + 0.1 * smooth01((dome - 0.12) / 0.33) * fade;
                 o.data[q] *= cg;
                 o.data[q + 1] *= cg;
                 o.data[q + 2] *= cg;
@@ -916,20 +1141,20 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
           if (u < 0) u = 0;
           else if (u > 1) u = 1;
           let s0: number, s1: number, fu: number;
-          if (u <= 0.35) {
+          if (u <= 0.45) {
             s0 = 0;
             s1 = 1;
-            fu = u / 0.35;
-          } else if (u <= 0.75) {
+            fu = u / 0.45;
+          } else if (u <= 0.8) {
             s0 = 1;
             s1 = 2;
-            fu = (u - 0.35) / 0.4;
+            fu = (u - 0.45) / 0.35;
           } else {
             s0 = 2;
             s1 = 3;
-            fu = (u - 0.75) / 0.25;
+            fu = (u - 0.8) / 0.2;
           }
-          const str = 0.75 * (1 - smooth01((u - 0.55) / 0.45)) * fade;
+          const str = 0.72 * (1 - smooth01((u - 0.6) / 0.4)) * fade;
           if (str > 0.004) {
             for (let ch2 = 0; ch2 < 3; ch2++) {
               const t0 = STAIN[s0]![ch2]!;
@@ -951,6 +1176,14 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
               o.data[q + ch2] *= f;
             }
           }
+          // soot: dark flecks and crumbs in the scorch, denser near the char
+          const so = sootAt(x, y, b, u) * fade;
+          if (so > 0) {
+            const cg = 1 - so;
+            o.data[q] *= cg;
+            o.data[q + 1] *= cg;
+            o.data[q + 2] *= cg;
+          }
           continue;
         }
         if (b.haloBand > 0 && d <= end + b.haloBand) {
@@ -961,6 +1194,8 @@ export function burn(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng)
         }
       }
     }
+    // curled flaps sit on top of the char and the hole's backdrop
+    if (b === p.main) drawFlaps(p, b, dMap, x0, y0, bw, bh);
   };
 
   // phase 2: every blob of every patch, main first then its secondaries

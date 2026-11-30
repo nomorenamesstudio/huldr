@@ -155,6 +155,80 @@ describe('burn', () => {
     }
   });
 
+  // vision review round 6: the owner's photos of real burns show a near-black,
+  // matte, cracked char band — brown belongs to the scorch *outside* it. The
+  // 6 px ring just outside the hole must read as char, not molten chocolate.
+  it('burn: the char band just outside the hole is near-black and desaturated', () => {
+    // centred box: its whole char band sits inside the canvas, no image border
+    const BOX: RectRegion = { id: 1, kind: 'rect', x: 120, y: 96, w: 80, h: 48, analog: 'burn' };
+    const [r, g, b, a] = backdropRgba('white');
+    for (const seed of [1, 2, 3])
+      for (const burnRim of [0.5, 1]) {
+        const s: Settings = {
+          ...DEFAULTS,
+          technique: 'analog',
+          seed,
+          analog: { ...ANALOG_DEFAULTS, burnSize: 0.5, burnRim },
+        };
+        const out = renderAll(noisyImg(W, H, seed), [BOX], s).image;
+        const hole = new Uint8Array(W * H);
+        for (let i = 0; i < W * H; i++) {
+          const p = i * 4;
+          if (out.data[p] === r && out.data[p + 1] === g && out.data[p + 2] === b && out.data[p + 3] === a) hole[i] = 1;
+        }
+        // 4-neighbour distance from the hole: <= 6 means within 6 px Euclidean
+        // of it too, so the ring is char band on every side
+        const dist = new Int8Array(W * H).fill(-1);
+        const queue: number[] = [];
+        for (let i = 0; i < W * H; i++)
+          if (hole[i] === 1) {
+            dist[i] = 0;
+            queue.push(i);
+          }
+        for (let head = 0; head < queue.length; head++) {
+          const i = queue[head]!;
+          const d = dist[i]!;
+          if (d >= 6) continue;
+          const x = i % W;
+          const y = (i / W) | 0;
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+            const k = ny * W + nx;
+            if (dist[k] !== -1) continue;
+            dist[k] = d + 1;
+            queue.push(k);
+          }
+        }
+        let n = 0;
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        for (let i = 0; i < W * H; i++) {
+          if (dist[i]! < 1 || dist[i]! > 6) continue;
+          const p = i * 4;
+          sr += out.data[p]!;
+          sg += out.data[p + 1]!;
+          sb += out.data[p + 2]!;
+          n++;
+        }
+        expect(n, `seed ${seed} rim ${burnRim}: a char band was measured`).toBeGreaterThan(200);
+        const mr = sr / n;
+        const mg = sg / n;
+        const mb = sb / n;
+        const luma = 0.299 * mr + 0.587 * mg + 0.114 * mb;
+        const spread = Math.max(mr, mg, mb) - Math.min(mr, mg, mb);
+        expect(luma, `seed ${seed} rim ${burnRim}: char band luma ${luma.toFixed(1)} (${mr.toFixed(0)},${mg.toFixed(0)},${mb.toFixed(0)})`).toBeLessThanOrEqual(50);
+        expect(spread, `seed ${seed} rim ${burnRim}: char band channel spread ${spread.toFixed(1)}`).toBeLessThanOrEqual(35);
+      }
+  });
+
   // lead round 5: a capped lobe or a clamped bay leaves a straight wall on
   // the hole edge — no 40+ px run of edge pixels may lie on one straight line
   it('burn: the hole edge never runs straight (no capped walls), seeds x spread', () => {
