@@ -460,16 +460,8 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
   const kx1 = c.core.x1 - canvas.x0;
   const ky1 = c.core.y1 - canvas.y0;
 
-  // strokes show on painted blocks only (brush), so the union of all patches
-  const hideUnion = new Uint8Array(n);
-  for (const p of patches) {
-    for (let i = 0; i < n; i++) {
-      if (p.mask[i] === 1) hideUnion[i] = 1;
-    }
-  }
-
   // one scan; per-stroke edges always sit on top of interiors (cross-hatch)
-  paintAll(data, orig, stroke, edge, chip, hideUnion, c.hide !== null, sh, cw, ch, kx0, ky0, kx1, ky1);
+  paintAll(data, orig, stroke, edge, chip, sh, cw, ch, kx0, ky0, kx1, ky1);
 }
 
 function paintAll(
@@ -478,8 +470,6 @@ function paintAll(
   stroke: Uint8Array,
   edge: Uint8Array,
   chip: Uint8Array,
-  hideMask: Uint8Array,
-  brush: boolean,
   sh: Float32Array,
   cw: number,
   ch: number,
@@ -494,7 +484,8 @@ function paintAll(
       const i = y * cw + x;
       if (!stroke[i] && !chip[i]) continue;
       const insideCore = x >= kx0 && x < kx1 && y >= ky0 && y < ky1;
-      if (brush && insideCore && hideMask[i] === 0) continue; // scratch hatches only painted blocks for brushes
+      // strokes cross unpainted blocks like any overshoot: skipping them left
+      // stair-stepped windows of photo inside painted shapes (owner, phone test)
       const borderDist = Math.min(x, y, cw - 1 - x, ch - 1 - y);
       let fade = 1;
       if (!insideCore) {
