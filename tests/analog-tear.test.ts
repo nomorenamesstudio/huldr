@@ -608,3 +608,194 @@ describe('the tear follows the shape it hides', () => {
     });
   }
 });
+
+describe('a painted shape is torn along its own outline', () => {
+  // Flat photo, Dark backdrop: the hole is the dark region, the print is 128.
+  // The painted shapes sit away from the image borders so the near-edge cut-off
+  // cannot grow the tear: what is measured is the shape-following outline.
+  const Pw = 800;
+  const Ph = 600;
+  const pcols = Pw / MCU;
+  const prows = Ph / MCU;
+  function paintBlocksL(): BrushRegion {
+    const b = new Uint8Array(pcols * prows);
+    for (let r = 20; r <= 29; r++) for (let c = 26; c <= 28; c++) b[r * pcols + c] = 1;
+    for (let r = 27; r <= 29; r++) for (let c = 26; c <= 34; c++) b[r * pcols + c] = 1;
+    return { id: 1, kind: 'brush', blocks: b, cols: pcols, rows: prows, analog: 'tear' };
+  }
+  function paintBlocksDiag(): BrushRegion {
+    const b = new Uint8Array(pcols * prows);
+    for (let r = 20; r <= 31; r++) for (let c = 18; c <= 29; c++) if (Math.abs(c - r) <= 1) b[r * pcols + c] = 1;
+    return { id: 1, kind: 'brush', blocks: b, cols: pcols, rows: prows, analog: 'tear' };
+  }
+
+  type Painted = { blocks: Uint8Array };
+  function distField(seed: Uint8Array, w: number, h: number): Float32Array {
+    const d = new Float32Array(w * h).fill(1e9);
+    const q = new Int32Array(w * h);
+    let qh = 0;
+    let qt = 0;
+    for (let i = 0; i < w * h; i++)
+      if (seed[i]) {
+        d[i] = 0;
+        q[qt++] = i;
+      }
+    while (qh < qt) {
+      const i = q[qh++]!;
+      const x = i % w;
+      const y = (i - x) / w;
+      const nd = d[i]! + 1;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (nd < d[ni]!) {
+          d[ni] = nd;
+          q[qt++] = ni;
+        }
+      }
+    }
+    return d;
+  }
+
+  function inspect(seed: number, tearRough: number, region: BrushRegion, painted: Painted) {
+    const flat: Img = { width: Pw, height: Ph, data: new Uint8ClampedArray(Pw * Ph * 4) };
+    for (let i = 0; i < Pw * Ph; i++) {
+      flat.data[i * 4] = 128;
+      flat.data[i * 4 + 1] = 128;
+      flat.data[i * 4 + 2] = 128;
+      flat.data[i * 4 + 3] = 255;
+    }
+    const { image, dirty } = renderTear(flat, region, seed, { backdrop: 'dark', tearRough });
+    const r = dirty[0]!;
+    const cw = r.x1 - r.x0;
+    const chh = r.y1 - r.y0;
+    const lum = (x: number, y: number): number => {
+      const p = (y * Pw + x) * 4;
+      return 0.299 * image.data[p]! + 0.587 * image.data[p + 1]! + 0.114 * image.data[p + 2]!;
+    };
+    // the painted pixels inside this canvas, and how thick the paint is locally
+    const paint = new Uint8Array(cw * chh);
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++) {
+        const c = Math.floor((r.x0 + x) / MCU);
+        const rw = Math.floor((r.y0 + y) / MCU);
+        if (c >= 0 && rw >= 0 && c < pcols && rw < prows && painted.blocks[rw * pcols + c] === 1) paint[y * cw + x] = 1;
+      }
+    const notPaint = new Uint8Array(cw * chh);
+    for (let i = 0; i < cw * chh; i++) if (paint[i] === 0) notPaint[i] = 1;
+    const din = distField(notPaint, cw, chh);
+    let half = 1;
+    for (let i = 0; i < cw * chh; i++) if (paint[i] === 1 && din[i]! > half) half = din[i]!;
+    const allow = 0.35 * 2 * half;
+    const dPaint = distField(paint, cw, chh);
+    // the hole: the largest 4-connected dark region
+    const dark = new Uint8Array(cw * chh);
+    for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) if (lum(r.x0 + x, r.y0 + y) < 60) dark[y * cw + x] = 1;
+    const seen = new Uint8Array(cw * chh);
+    let hole = new Uint8Array(cw * chh);
+    let bestN = 0;
+    const q = new Int32Array(cw * chh);
+    for (let i = 0; i < cw * chh; i++) {
+      if (dark[i] === 0 || seen[i]) continue;
+      let qh = 0;
+      let qt = 0;
+      q[qt++] = i;
+      seen[i] = 1;
+      const comp = new Uint8Array(cw * chh);
+      while (qh < qt) {
+        const j = q[qh++]!;
+        comp[j] = 1;
+        const x = j % cw;
+        const y = (j - x) / cw;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= cw || ny >= chh) continue;
+          const ni = ny * cw + nx;
+          if (dark[ni] === 0 || seen[ni]) continue;
+          seen[ni] = 1;
+          q[qt++] = ni;
+        }
+      }
+      if (qt > bestN) {
+        bestN = qt;
+        hole = comp;
+      }
+    }
+    let holeN = 0;
+    let outside = 0;
+    for (let i = 0; i < cw * chh; i++)
+      if (hole[i] === 1) {
+        holeN++;
+        if (dPaint[i]! > allow) outside++;
+      }
+    // a straight run of >= 24 px on the 16 px block grid would show the blocks
+    let gridRuns = 0;
+    const edge = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < cw && y < chh && hole[y * cw + x] === 1;
+    for (const side of [0, 1] as const) {
+      let run = 0;
+      let at = -1;
+      for (let y = 0; y <= chh; y++) {
+        let x = -1;
+        if (y < chh) {
+          for (let xx = 0; xx < cw; xx++) {
+            const hit = side === 0 ? edge(xx, y) : edge(cw - 1 - xx, y);
+            if (hit) {
+              x = side === 0 ? xx : cw - 1 - xx;
+              break;
+            }
+          }
+        }
+        if (x >= 0 && x === at) run++;
+        else {
+          if (at >= 0 && run >= 24 && (r.x0 + at) % MCU === 0) gridRuns++;
+          at = x;
+          run = x >= 0 ? 1 : 0;
+        }
+      }
+    }
+    for (const side of [0, 1] as const) {
+      let run = 0;
+      let at = -1;
+      for (let x = 0; x <= cw; x++) {
+        let y = -1;
+        if (x < cw) {
+          for (let yy = 0; yy < chh; yy++) {
+            const hit = side === 0 ? edge(x, yy) : edge(x, chh - 1 - yy);
+            if (hit) {
+              y = side === 0 ? yy : chh - 1 - yy;
+              break;
+            }
+          }
+        }
+        if (y >= 0 && y === at) run++;
+        else {
+          if (at >= 0 && run >= 24 && (r.y0 + at) % MCU === 0) gridRuns++;
+          at = y;
+          run = y >= 0 ? 1 : 0;
+        }
+      }
+    }
+    return { holeN, outside, gridRuns };
+  }
+
+  const CASES: { name: string; make: () => BrushRegion }[] = [
+    { name: 'an L', make: paintBlocksL },
+    { name: 'a diagonal stroke', make: paintBlocksDiag },
+  ];
+  for (const { name, make } of CASES) {
+    for (const seed of [1, 2, 3]) {
+      for (const tearRough of [0, 1] as const) {
+        it(`${name}, seed ${seed}, tearRough ${tearRough}: the hole hugs the paint, not its bounding box`, () => {
+          const region = make();
+          const { holeN, outside, gridRuns } = inspect(seed, tearRough, region, { blocks: region.blocks });
+          expect(holeN).toBeGreaterThan(0);
+          expect(outside / holeN, `hole px outside the 0.35x thickness dilation: ${(100 * outside / holeN).toFixed(0)}%`).toBeLessThanOrEqual(0.25);
+          expect(gridRuns, 'straight runs on the 16 px block grid').toBe(0);
+        });
+      }
+    }
+  }
+});

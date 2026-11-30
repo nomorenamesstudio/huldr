@@ -71,15 +71,18 @@ const CRACK_DARK = 0.2; // faint dark seam beside a crack: the wall away from th
 /** patch bbox within this share of the image short side of an edge → edge-to-edge. */
 const NEAR_EDGE = 0.15;
 
-const BINS = 1440; // angular resolution of the outline (0.25° per bin)
-const TOOTH = 1.1; // fine irregular tooth along the edge, px, never long spikes
-const TOOTH_WAVELENGTH = 4.5; // px between tooth features
-/** an occasional bite out of the tear line at roughness 1, px. */
-const EDGE_BAY = 7;
-/** angular blend (bins) where a near-edge tear sweeps out to the image border. */
-const CUT_BLEND = 100; // 25°
-/** how far past the image border a near-edge tear reaches, so the edge itself is torn off. */
-const EDGE_OVERSHOOT = 24;
+const TOOTH = 1.6; // fine irregular tooth along the edge, px, never long spikes
+/** Douglas–Peucker tolerance on the outline, px: 6 at tearRough 0, +8 at 1. */
+const DP_TOL_BASE = 6;
+const DP_TOL_SPAN = 8;
+/** how far one simplified run bows out, px, and how it grows with roughness. */
+const BOW_BASE = 2;
+const BOW_SPAN = 3;
+/** medium raggedness on top of the runs, px. */
+const JAG_BASE = 1.4;
+const JAG_SPAN = 2;
+/** how far a near-edge patch's outline is grown to run off the image border, px. */
+const EDGE_GROW = 28;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -132,18 +135,6 @@ function patchInfo(mask: Uint8Array, cols: number, rows: number, c: Core, canvas
 
 const smoothstep = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-/** Circular box blur of a per-bin array. */
-function blurBins(v: Float32Array, k: number): Float32Array {
-  const out = new Float32Array(BINS);
-  let acc = 0;
-  for (let j = -k; j <= k; j++) acc += v[(j + BINS) % BINS]!;
-  for (let b = 0; b < BINS; b++) {
-    out[b] = acc / (2 * k + 1);
-    acc += v[(b + k + 1) % BINS]! - v[(b - k + BINS) % BINS]!;
-  }
-  return out;
-}
-
 /**
  * The torn area of one patch, as a radius per angle around the patch centre,
  * tested per pixel (no polygon fill, so no self-overlap artefacts).
@@ -163,169 +154,270 @@ function blurBins(v: Float32Array, k: number): Float32Array {
  *   CANVAS_MARGIN inside the canvas (containment still wins).
  */
 function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number, ch: number, canvas: Rect, W: number, H: number): Uint8Array {
-  const { cx, cy, th: axis, ratio, a, b } = patchShapeOf(info, cw);
-  const binOf = (dx: number, dy: number): number => {
-    const t = Math.atan2(dy, dx) / (2 * Math.PI);
-    return Math.floor((t < 0 ? t + 1 : t) * BINS) % BINS;
-  };
+  const sMask = new Uint8Array(cw * ch);
+  for (const idx of info.pixels) sMask[idx] = 1;
 
-  // containment per bin: farthest patch pixel corner, max-filtered over ±3 bins
-  const raw = new Float32Array(BINS);
-  for (const idx of info.pixels) {
-    const x = idx % cw;
-    const y = (idx - x) / cw;
-    const dx = x + 0.5 - cx;
-    const dy = y + 0.5 - cy;
-    const bin = binOf(dx, dy);
-    const d = Math.hypot(dx, dy) + Math.SQRT1_2; // pixel corner
-    if (d > raw[bin]!) raw[bin] = d;
-  }
-  const contain = new Float32Array(BINS);
-  for (let bn = 0; bn < BINS; bn++) {
-    let m = 0;
-    for (let j = -3; j <= 3; j++) m = Math.max(m, raw[(bn + j + BINS) % BINS]!);
-    contain[bn] = m + 2;
-  }
-
-  // canvas sides that are image borders may be crossed; the others keep a margin
+  // --- 1. the painted area with its 16 px block steps rounded off, then grown
+  // by a share of its own thickness: the level set of a distance field follows
+  // whatever shape was painted, which a PCA rectangle cannot ---
+  const seed = roundMask(sMask, cw, ch, 8);
   const imgL = canvas.x0 === 0, imgR = canvas.x1 === W, imgT = canvas.y0 === 0, imgB = canvas.y1 === H;
   const nearPx = NEAR_EDGE * Math.min(W, H);
+  // a patch near an image border is torn off that border: grow the seed across
+  const gx0 = info.pleft; // patch bbox is already canvas-local, and an image border
+  const gy0 = info.ptop; // sits at local 0 on that side
+  const gx1 = info.pright;
+  const gy1 = info.pbottom;
+  const reach = Math.round(EDGE_GROW);
+  if (imgL && gx0 <= nearPx) for (let y = Math.max(0, gy0 - reach); y < Math.min(ch, gy1 + reach); y++) for (let x = 0; x < gx0; x++) seed[y * cw + x] = 1;
+  if (imgR && cw - gx1 <= nearPx) for (let y = Math.max(0, gy0 - reach); y < Math.min(ch, gy1 + reach); y++) for (let x = gx1; x < cw; x++) seed[y * cw + x] = 1;
+  if (imgT && gy0 <= nearPx) for (let y = 0; y < gy0; y++) for (let x = Math.max(0, gx0 - reach); x < Math.min(cw, gx1 + reach); x++) seed[y * cw + x] = 1;
+  if (imgB && ch - gy1 <= nearPx) for (let y = gy1; y < ch; y++) for (let x = Math.max(0, gx0 - reach); x < Math.min(cw, gx1 + reach); x++) seed[y * cw + x] = 1;
 
-  // --- the target's own shape, not a cloud: a superellipse in the patch's
-  // principal-axis frame. A long box becomes a strip (two near-parallel tear
-  // lines, short torn ends); a squarer box a ragged chunk; the margin is a
-  // share of the target's short side, so the tear never swells into a lobed
-  // butterfly. The exponent closes the corners: 5 (chunk) to 10 (strip) ---
-  const shortSide = 2 * b;
-  const margin = shortSide * (0.1 + 0.1 * tearRough);
-  const A = a + margin * 1.3;
-  const B = b + margin;
-  const nExp = 5 + 5 * smoothstep((ratio - 1.15) / 1.7);
-  const srng = new Rng(nseed ^ 0x7b1d);
-  const tiltK = (srng.random() * 2 - 1) * (0.02 + 0.05 * tearRough); // not quite parallel, not a lobe
-  // a tear line wanders a few % of the strip width, at two scales, plus a fine raggedness
-  const ampW = 1 + 2.2 * tearRough + 0.022 * B;
-  const ampW2 = 0.7 + 1.5 * tearRough;
-  const ringW = Math.max(8, (A + B) / 2);
+  // thickness: twice the deepest inside distance — a stroke's width, a blob's widest span
+  const outside = new Uint8Array(cw * ch);
+  for (let i = 0; i < cw * ch; i++) if (sMask[i] === 0) outside[i] = 1;
+  const din = bfsDist(outside, cw, ch).d;
+  let half = 1;
+  for (const idx of info.pixels) if (din[idx]! > half) half = din[idx]!;
+  const thick = 2 * half;
+  // 0.15–0.25 × thickness, but never thinner than the paper lip it must clear:
+  // the lip is drawn inside the hole, and a lip wider than the margin would put
+  // the paint's 16 px block edge back on the tear
+  const off = Math.max(7, thick * (0.15 + 0.1 * tearRough));
 
-  const r = new Float32Array(BINS);
-  const toImg = new Float32Array(BINS);
-  const lim = new Float32Array(BINS);
-  const cut = new Float32Array(BINS);
-  const ext = new Float32Array(BINS);
-  const bayAmt = new Float32Array(BINS);
-  for (let bn = 0; bn < BINS; bn++) {
-    const th = ((bn + 0.5) / BINS) * 2 * Math.PI;
-    const co = Math.cos(th);
-    const si = Math.sin(th);
-    const phi = th - axis;
-    const cp = Math.cos(phi);
-    const sp = Math.sin(phi);
-    // superellipse radius: |cos/A|^n + |sin/B|^n = 1
-    const q = Math.pow(Math.abs(cp) / A, nExp) + Math.pow(Math.abs(sp) / B, nExp);
-    let rr = q > 0 ? Math.pow(q, -1 / nExp) : Math.max(A, B);
-    rr *= 1 + tiltK * cp; // one end of the strip sits a little wider: a tilt
-    // the tear line's own wander, sampled on circles around the patch so it is
-    // periodic and its features stay real px at any photo size
-    rr += (valueNoise(co * (ringW / 70) + 3.7, si * (ringW / 70) - 5.1, nseed ^ 0x4d4d) - 0.5) * 2 * ampW;
-    rr += (valueNoise(co * (ringW / 22) - 1.9, si * (ringW / 22) + 6.1, nseed ^ 0x2e2e) - 0.5) * 2 * ampW2;
-    // an occasional bite out of the edge, only where the tear is violent
-    const nib = smoothstep((valueNoise(co * (ringW / 45), si * (ringW / 45) + 8.1, nseed ^ 0x7a7a) - 0.55) * 6);
-    bayAmt[bn] = EDGE_BAY * tearRough * nib;
-    r[bn] = Math.max(contain[bn]!, rr);
-    // distance along the ray to an image border that is also a canvas border
-    let t = Infinity;
-    if (imgL && co < 0) t = Math.min(t, -cx / co);
-    if (imgR && co > 0) t = Math.min(t, (cw - cx) / co);
-    if (imgT && si < 0) t = Math.min(t, -cy / si);
-    if (imgB && si > 0) t = Math.min(t, (ch - cy) / si);
-    toImg[bn] = t;
-    // canvas fit on non-image sides
-    let l = Infinity;
-    if (!imgL && co < 0) l = Math.min(l, (CANVAS_MARGIN - cx) / co);
-    if (!imgR && co > 0) l = Math.min(l, (cw - CANVAS_MARGIN - cx) / co);
-    if (!imgT && si < 0) l = Math.min(l, (CANVAS_MARGIN - cy) / si);
-    if (!imgB && si > 0) l = Math.min(l, (ch - CANVAS_MARGIN - cy) / si);
-    lim[bn] = l;
-    // sweep out to the border only where the tear itself is near it and can reach
-    // it; a strip whose cap already touches the border must not balloon sideways
-    const gap = t - r[bn]!;
-    cut[bn] = gap <= nearPx && t + EDGE_OVERSHOOT <= l ? 1 : 0;
-    ext[bn] = smoothstep((nearPx - gap) / nearPx);
-  }
-  const cutW = blurBins(cut, CUT_BLEND);
-  for (let bn = 0; bn < BINS; bn++) {
-    const w = smoothstep(cutW[bn]! * 2) * ext[bn]!; // full sweep where the edge is clearly near
-    const target = Math.min(toImg[bn]! + EDGE_OVERSHOOT, lim[bn]! - 1);
-    if (w > 0 && target > r[bn]!) r[bn] = r[bn]! + (target - r[bn]!) * w;
-    // a bite out of the tear line, never under an edge sweep (there it is torn off the border)
-    const bay = bayAmt[bn]! * Math.max(0, 1 - 2 * w);
-    if (bay > 0) r[bn] = Math.max(contain[bn]!, r[bn]! - bay);
-    r[bn] = Math.min(r[bn]!, lim[bn]!);
-    r[bn] = Math.max(contain[bn]!, r[bn]!);
+  // the level set, and its distance outwards (the outline itself)
+  const dout = bfsDist(seed, cw, ch).d;
+  const lev = new Uint8Array(cw * ch);
+  const toothAmp = TOOTH + 1.4 * tearRough;
+  const jagAmp = JAG_BASE + JAG_SPAN * tearRough;
+  for (let i = 0; i < cw * ch; i++) {
+    const x = i % cw;
+    const y = (i - x) / cw;
+    // the level set itself is ragged: a distance threshold on its own would be a
+    // smooth offset of the blocks, i.e. straight lines that sit on the 16 px grid
+    const tooth = (valueNoise(x / 4.5, y / 4.5, nseed ^ 0x1f1f) - 0.5) * 2 * toothAmp;
+    const jag = (valueNoise(x / 26 + 3.3, y / 26 - 1.7, nseed ^ 0x4d4d) - 0.5) * 2 * jagAmp;
+    if (dout[i]! <= off + tooth + jag) lev[i] = 1;
   }
 
+  // --- 2. its outline: simplify into long runs, then bow and ragged them ---
+  const loops = maskContours(lev, cw, ch);
+  const outer: [number, number][] = loops[0] ?? [];
   const m = new Uint8Array(cw * ch);
+  if (outer.length >= 4) {
+    // Douglas–Peucker: long runs with sudden direction changes, no block steps
+    const simple = simplifyLoop(outer, DP_TOL_BASE + DP_TOL_SPAN * tearRough);
+    // then resample every run with a slight bow, medium jaggedness and fine tooth
+    const rng = new Rng(nseed ^ 0x51ed);
+    const poly: [number, number][] = [];
+    let arc = 0;
+    for (let k = 0; k < simple.length; k++) {
+      const a = simple[k]!;
+      const b = simple[(k + 1) % simple.length]!;
+      const ex = b[0] - a[0];
+      const ey = b[1] - a[1];
+      const len = Math.hypot(ex, ey);
+      if (len < 0.5) continue;
+      const nx = -ey / len;
+      const ny = ex / len;
+      const bow = (rng.random() * 2 - 1) * (BOW_BASE + BOW_SPAN * tearRough);
+      const steps = Math.max(1, Math.round(len / 1.5));
+      for (let st = 0; st < steps; st++) {
+        const t = st / steps;
+        const mid = Math.sin(Math.PI * t);
+        const jag = (valueNoise(arc * 0.04, 5.5 + k, nseed ^ 0x4d4d) - 0.5) * 2 * (JAG_BASE + JAG_SPAN * tearRough) * mid;
+        const tooth = (valueNoise(arc / 4.5, 1.7, nseed ^ 0x1f1f) - 0.5) * 2 * (TOOTH + 1.5 * tearRough);
+        // outward only: a run may bulge past the level set, never cut into it
+        const d = Math.max(0, bow * mid + jag + tooth);
+        poly.push([a[0] + ex * t + nx * d, a[1] + ey * t + ny * d]);
+        arc += len / steps;
+      }
+    }
+    fillPolygon(poly, m, cw, ch);
+  }
+  // the level set is the floor: the simplified runs add torn-paper character
+  // outwards, they never eat into the grown shape (a run cut back onto the paint
+  // would put the 16 px block edge back on the tear)
+  for (let i = 0; i < cw * ch; i++) if (lev[i] !== 0) m[i] = 1;
+
+  // --- 3. every patch pixel is hole, and the outline keeps its canvas margin ---
+  for (const idx of info.pixels) m[idx] = 1;
   for (let y = 0; y < ch; y++) {
     for (let x = 0; x < cw; x++) {
-      const dx = x + 0.5 - cx;
-      const dy = y + 0.5 - cy;
-      const t = Math.atan2(dy, dx) / (2 * Math.PI);
-      const f = (t < 0 ? t + 1 : t) * BINS - 0.5;
-      const b0 = ((Math.floor(f) % BINS) + BINS) % BINS;
-      const b1 = (b0 + 1) % BINS;
-      const fr = f - Math.floor(f);
-      const rr = r[b0]! * (1 - fr) + r[b1]! * fr;
-      const cc = Math.max(contain[b0]!, contain[b1]!);
-      // fine tooth: a 2D field in px, so its size is the same at every radius
-      const tooth = (valueNoise(dx / TOOTH_WAVELENGTH, dy / TOOTH_WAVELENGTH, nseed ^ 0x1f1f) - 0.5) * 2 * (TOOTH + 1.4 * tearRough);
-      if (Math.hypot(dx, dy) <= Math.max(cc, rr + tooth)) m[y * cw + x] = 1;
+      const i = y * cw + x;
+      if (m[i] === 0) continue;
+      const trim = (!imgL && x < CANVAS_MARGIN) || (!imgR && x >= cw - CANVAS_MARGIN) || (!imgT && y < CANVAS_MARGIN) || (!imgB && y >= ch - CANVAS_MARGIN);
+      if (trim) m[i] = 0;
     }
   }
   return m;
 }
 
-/** Second-moment shape of one patch: centroid, principal axis, half-extents
- *  along/across it, and the axis ratio (≥ 2 a strip, ~1 a chunk) — the same
- *  PCA Scratch-out uses, so a tear follows what it hides. */
-function patchShapeOf(info: PatchInfo, cw: number): { cx: number; cy: number; th: number; ratio: number; a: number; b: number } {
-  const n = info.pixels.length;
-  let sx = 0;
-  let sy = 0;
-  for (const idx of info.pixels) {
-    const x = idx % cw;
-    sx += x + 0.5;
-    sy += (idx - x) / cw + 0.5;
+/** Box blur of a binary mask and a half threshold: rounds 16 px block corners
+ *  and fills their notches (a 90° step averages to a quarter). */
+function roundMask(src: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const tmp = new Float32Array(w * h);
+  const out = new Uint8Array(w * h);
+  const span = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    let acc = 0;
+    for (let x = -r; x <= r; x++) acc += src[y * w + clamp(x, 0, w - 1)]!;
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = acc;
+      acc += src[y * w + clamp(x + r + 1, 0, w - 1)]! - src[y * w + clamp(x - r, 0, w - 1)]!;
+    }
   }
-  const cx = sx / n;
-  const cy = sy / n;
-  let sxx = 0;
-  let syy = 0;
-  let sxy = 0;
-  for (const idx of info.pixels) {
-    const x = idx % cw;
-    const dx = x + 0.5 - cx;
-    const dy = (idx - x) / cw + 0.5 - cy;
-    sxx += dx * dx;
-    syy += dy * dy;
-    sxy += dx * dy;
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += tmp[clamp(y, 0, h - 1) * w + x]!;
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = acc / (span * span) >= 0.5 ? 1 : 0;
+      acc += tmp[clamp(y + r + 1, 0, h - 1) * w + x]! - tmp[clamp(y - r, 0, h - 1) * w + x]!;
+    }
   }
-  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-  const t = (sxx + syy) / 2;
-  const dd = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
-  const ratio = Math.sqrt(Math.max(t + dd, 1) / Math.max(t - dd, 1));
-  const ct = Math.cos(th);
-  const st = Math.sin(th);
-  let a = 1;
-  let b = 1;
-  for (const idx of info.pixels) {
-    const x = idx % cw;
-    const dx = x + 0.5 - cx;
-    const dy = (idx - x) / cw + 0.5 - cy;
-    a = Math.max(a, Math.abs(dx * ct + dy * st));
-    b = Math.max(b, Math.abs(-dx * st + dy * ct));
+  return out;
+}
+
+/** Boundary of the mask's largest region, in order (Moore-neighbour tracing).
+ *  The result is the pixel chain of the outline; the simplifier turns it into
+ *  long runs, so block steps and pixel staircases disappear. */
+function maskContours(m: Uint8Array, w: number, h: number): [number, number][][] {
+  const at = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < w && y < h && m[y * w + x] !== 0;
+  // largest 4-connected region, so a stray speck cannot become the hole
+  const seen = new Uint8Array(w * h);
+  let start = -1;
+  let bestN = 0;
+  const q = new Int32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    if (m[i] === 0 || seen[i]) continue;
+    let qh = 0;
+    let qt = 0;
+    q[qt++] = i;
+    seen[i] = 1;
+    while (qh < qt) {
+      const j = q[qh++]!;
+      const x = j % w;
+      const y = (j - x) / w;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (m[ni] === 0 || seen[ni]) continue;
+        seen[ni] = 1;
+        q[qt++] = ni;
+      }
+    }
+    if (qt > bestN) {
+      bestN = qt;
+      start = i;
+    }
   }
-  return { cx, cy, th, ratio, a, b };
+  if (start < 0) return [];
+  // start on the topmost-leftmost pixel of that region, so the walk begins on the outline
+  let sx = start % w;
+  let sy = (start - sx) / w;
+  for (let y = 0; y < sy; y++)
+    for (let x = 0; x < w; x++)
+      if (m[y * w + x] === 1 && seen[y * w + x] === 1) {
+        sx = x;
+        sy = y;
+        y = h;
+        break;
+      }
+  const dirs: [number, number][] = [[-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1]];
+  const dirOf = (dx: number, dy: number): number => {
+    for (let d = 0; d < 8; d++) if (dirs[d]![0] === dx && dirs[d]![1] === dy) return d;
+    return 0;
+  };
+  const chain: [number, number][] = [];
+  let bx = sx;
+  let by = sy;
+  let cx = sx - 1; // the pixel we came from: west of the start
+  let cy = sy;
+  for (let guard = 8 * w * h; guard > 0; guard--) {
+    chain.push([bx + 0.5, by + 0.5]);
+    const d0 = dirOf(cx - bx, cy - by);
+    let found = -1;
+    for (let k = 1; k <= 8; k++) {
+      const d = (d0 + k) % 8;
+      if (at(bx + dirs[d]![0], by + dirs[d]![1])) {
+        found = d;
+        break;
+      }
+    }
+    if (found < 0) break;
+    const db = (found + 7) % 8;
+    cx = bx + dirs[db]![0];
+    cy = by + dirs[db]![1];
+    bx += dirs[found]![0];
+    by += dirs[found]![1];
+    if (bx === sx && by === sy) break;
+  }
+  return chain.length >= 4 ? [chain] : [];
+}
+
+/** Douglas–Peucker on a closed polygon, split at the point farthest from the
+ *  first: long runs with sudden direction changes instead of block steps. */
+function simplifyLoop(pts: [number, number][], tol: number): [number, number][] {
+  if (pts.length <= 4) return pts.slice();
+  const first = pts[0]!;
+  let far = 0;
+  let farD = -1;
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i]![0] - first[0], pts[i]![1] - first[1]);
+    if (d > farD) {
+      farD = d;
+      far = i;
+    }
+  }
+  const dp = (seg: [number, number][]): [number, number][] => {
+    if (seg.length < 3) return seg.slice();
+    const a = seg[0]!;
+    const b = seg[seg.length - 1]!;
+    const ex = b[0] - a[0];
+    const ey = b[1] - a[1];
+    const len = Math.hypot(ex, ey) || 1;
+    let idx = -1;
+    let maxD = tol;
+    for (let i = 1; i < seg.length - 1; i++) {
+      const p = seg[i]!;
+      const d = Math.abs((p[0] - a[0]) * ey - (p[1] - a[1]) * ex) / len;
+      if (d > maxD) {
+        maxD = d;
+        idx = i;
+      }
+    }
+    if (idx < 0) return [a, b];
+    const left = dp(seg.slice(0, idx + 1));
+    const right = dp(seg.slice(idx));
+    return left.slice(0, -1).concat(right);
+  };
+  const head = dp(pts.slice(0, far + 1));
+  const tail = dp(pts.slice(far).concat([first]));
+  return head.slice(0, -1).concat(tail.slice(0, -1));
+}
+
+/** Scanline fill (even-odd) of a closed polygon into a mask, pixel centres. */
+function fillPolygon(poly: [number, number][], m: Uint8Array, w: number, h: number): void {
+  const n = poly.length;
+  if (n < 3) return;
+  for (let y = 0; y < h; y++) {
+    const sy = y + 0.5;
+    const xs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = poly[i]!;
+      const b = poly[(i + 1) % n]!;
+      if ((a[1] <= sy && b[1] > sy) || (b[1] <= sy && a[1] > sy)) xs.push(a[0] + ((sy - a[1]) / (b[1] - a[1])) * (b[0] - a[0]));
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const x0 = Math.max(0, Math.ceil(xs[k]! - 0.5));
+      const x1 = Math.min(w - 1, Math.floor(xs[k + 1]! - 0.5));
+      for (let x = x0; x <= x1; x++) m[y * w + x] = 1;
+    }
+  }
 }
 
 /** Chamfer distance from each pixel to `seed`, 4-connected, plus the seed
@@ -496,7 +588,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
       const fray =
         (fbm(x * 0.55 + 41.7, y * 0.55 - 13.2, nseed ^ 0x2c, 1) - 0.5) * 2 * 4.6 * tearRough * p +
         (fbm(x * 0.09 - 17.3, y * 0.09 + 7.7, nseed ^ 0x2d, 2) - 0.5) * 2 * 2.2 * tearRough * p;
-      return Math.max(0.6, 0.6 + (BORDER_MAX - 1.2) * p + fray);
+      return Math.min(4.5, Math.max(0.6, 0.6 + (BORDER_MAX - 1.2) * p + fray));
     };
 
     // --- fill backdrop: the surface the print sits on, finely textured, never flat ---
