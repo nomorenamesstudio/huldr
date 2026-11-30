@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- Fix (2026-11-30): on iPhone, huldr added to the home screen fills the whole screen; the tool dock no longer floats above a blank band at the bottom.
+
 ## 0.1.2 (2026-11-30)
 
 Add huldr to your home screen. It has its own icon now and opens full screen like an app, offline too.
