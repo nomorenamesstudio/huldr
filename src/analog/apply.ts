@@ -7,6 +7,7 @@ import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type Core, type Region, type S
 import { soften } from './blur.ts';
 import { burn } from './burn.ts';
 import { effectOf } from './sanitize.ts';
+import { scratch } from './scratch.ts';
 import { tear } from './tear.ts';
 
 /** Canvas padding share of the core's long side, per effect: burn needs room
@@ -62,7 +63,8 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
       tear(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng, { W: out.width, H: out.height });
       break;
     case 'scratch':
-      break; // Task 4
+      scratch(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng);
+      break;
   }
 
   pasteImg(out, o, canvas.x0, canvas.y0);

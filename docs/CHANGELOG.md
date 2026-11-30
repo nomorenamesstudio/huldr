@@ -10,6 +10,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-11-30 Feature: Look has a Glitch / Analog switch; under Analog each box picks Burn, Tear or Scratch from its bar.
 - 2026-11-30 Feature: Burn: analog boxes can burn through, with a charred, bubbled rim and a scorched halo.
 - 2026-11-30 Feature: Tear: analog boxes can be torn out of the print, with a fibrous paper edge, or cut off at the photo's edge.
+- 2026-11-30 Feature: Scratch-out: analog boxes can be scratched out with frantic key-scratch hatching down to the paper.
 
 ## 0.1.3 (2026-11-30)
 
