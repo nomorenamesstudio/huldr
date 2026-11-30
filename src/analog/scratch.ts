@@ -1,38 +1,55 @@
 /**
  * Auto Scratch-out (design §Scratch-out): someone angrily scratched the hidden
- * area out with a key or coin. Frantic INDIVIDUAL gouges in 2–3 crossing
- * dominant directions per box (directions differ by 25–70°), slightly curved,
- * width `2 + 8·scratchWidth` px varying along each stroke (thicker in the
- * middle, thinner where it speeds up) and between strokes; strokes have random
- * lengths, overshoot the box by a random 0–40% of stroke length on either end,
- * tapered splayed ends (width → ~1 px over the last 10–20%), occasional forks
- * and skips, no two neighbours ending on the same line — a frayed, frantic
- * silhouette. Every stroke keeps its own groove edges (dirt line + burr
- * shading, luma 160–185) drawn OVER whatever is already gouged, so crossing
- * strokes build visible cross-hatch texture instead of merging into flat white.
- * V-groove + burr shaded with `shade`; gouge paper `(242,238,228)` mixed with
- * grey dirt, never below luma 160. Emulsion chips near strokes (more where
- * they cross). Letting the softened erase show in thin slivers between gouges:
- * stops at coverage ≥ 0.85 + 0.1·scratchViolence (cap 1.0) or 40 passes, then
- * guarantees the 0.85 floor with straight hatch passes at the smallest width.
- * Strokes may run past the core into canvas padding, but never reach a canvas
- * side that is not an image border: every stroke (and hatch) is planned to end
- * tapered and scattered inside a margin there, so no stroke is ever cut by
- * the canvas rectangle (owner fix: the clip read as a visible box). On
- * image-border sides strokes run off the photo. Brushes hatch per 8-connected
- * patch (`patchesOf`: own bbox, directions, overshoot), so nothing fills the
- * frame between far-apart patches (owner fix). The
+ * area out with a key or coin. Per 8-connected patch (`patchesOf`) the stroke
+ * directions follow the painted shape: its principal axis + elongation come
+ * from second-moment PCA of the patch pixels. Elongated patches (axis ratio ≥
+ * ~2.5) are scratched ~80% along that axis, each stroke with its own random
+ * ±10–25° tilt, back-and-forth like a key dragged along the shape, the rest
+ * crossing at random angles; round/square patches (ratio ≤ ~1.5) keep the
+ * frantic 2–3 crossing dominant directions; in between the two blend
+ * smoothly. Wavy painted bands keep their local direction: the patch is
+ * sliced into a few segments along its long axis and each stroke uses its own
+ * segment's axis.
+ *
+ * `scratchSpread` (0..1, default 0.35) is how far gouges may reach past the
+ * painted/boxed area (owner fix: eye bands covered the whole face). At 0 a
+ * stroke stays within ~10% of the patch's short side outside it — small,
+ * tight scratches; at 1 the old wild overshoot (~40% of stroke length). Both
+ * stroke length and overshoot scale with the patch's own extent in the
+ * stroke's direction, so a thin band gets short cross scratches and
+ * along-length strokes that hug the band, never face-sized ones. Every
+ * stroke is trimmed to the patch bbox grown by that overshoot, so nothing
+ * paints far past what was hidden.
+ *
+ * Strokes are slightly curved, width `2 + 8·scratchWidth` px varying along
+ * each stroke (thicker in the middle, thinner where it speeds up) and between
+ * strokes, tapered splayed ends (width → ~1 px over the last 10–20%),
+ * occasional forks and skips, no two neighbours ending on the same line — a
+ * frayed, frantic silhouette. Every stroke keeps its own groove edges (dirt
+ * line + burr shading, luma 160–185) drawn OVER whatever is already gouged, so
+ * crossing strokes build visible cross-hatch texture instead of merging into
+ * flat white. V-groove + burr shaded with `shade`; gouge paper `(242,238,228)`
+ * mixed with grey dirt, never below luma 160. Emulsion chips near strokes
+ * (more where they cross). Letting the softened erase show in thin slivers
+ * between gouges: stops at coverage ≥ 0.85 + 0.1·scratchViolence (cap 1.0)
+ * or 40 passes, then guarantees the 0.85 floor with straight hatch passes at
+ * the smallest width. Strokes may run past the core into canvas padding, but
+ * never reach a canvas side that is not an image border: every stroke (and
+ * hatch) is planned to end tapered and scattered inside a margin there, so
+ * no stroke is ever cut by the canvas rectangle (owner fix: the clip read as
+ * a visible box). On image-border sides strokes run off the photo. The
  * backdrop setting does not apply to gouges (paper always shows); alpha 255.
  * Canvas-edge rule: anything added outside the damage fades smoothly to
  * exactly zero before the canvas border; the outermost 2 px ring outside the
  * core is never touched.
  *
  * Never reads `o` pixels before painting: gouges are built from noise + RNG
- * only, so v0.1 detail-independence holds trivially (nothing inside is read).
+ * only (the shape comes from the hide mask, not the image), so v0.1
+ * detail-independence holds trivially (nothing inside is read).
  */
 import type { Img, Rect } from '../img.ts';
 import type { Rng } from '../rng.ts';
-import type { AnalogSettings, Core } from '../types.ts';
+import { ANALOG_DEFAULTS, type AnalogSettings, type Core } from '../types.ts';
 import { shade } from './height.ts';
 import { fbm } from './noise.ts';
 import { patchesOf } from './patches.ts';
@@ -59,7 +76,14 @@ const MAX_PASSES = 40;
 const BASE_FLOOR = 0.85;
 const NOISE_AMP = 1.4; // jagged noise-displaced edges
 const CURVE_AMP = 1.5; // slight curvature
-const OVERSHOOT = 0.4; // each stroke overshoots by a random 0..40% of stroke length on either end
+const OVERSHOOT = 0.4; // at Spread 1 each stroke overshoots by a random 0..40% of stroke length on either end
+const TIGHT_FRAC = 0.1; // at Spread 0 strokes stay within ~10% of the patch's short side outside it
+const RATIO_ROUND = 1.5; // axis-length ratio at/below which the patch is scratched in all directions
+const RATIO_LONG = 2.5; // ...and at/above which ~80% of strokes run along the shape
+const ALONG_SHARE = 0.8; // share of strokes along the axis for an elongated patch
+const TILT_LO = 10; // along-shape strokes tilt ±10–25°, like a key dragged with a wobbly hand
+const TILT_HI = 25;
+const DEG = Math.PI / 180;
 const TAPER_FRAC = 0.15; // tapered splayed ends: width → ~1 px over the last ~15%
 const FORK_PROB = 0.1; // occasional fork...
 const SKIP_PROB = 0.06; // ...and occasional skip (unscratched stroke)
@@ -71,18 +95,25 @@ const clamp255 = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : v);
 const clampRange = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const luma = (r: number, g: number, b: number): number => 0.299 * r + 0.587 * g + 0.114 * b;
 
-/** Per-patch hide mask in canvas-local coords + its bounding box. Rect: one
- *  patch of every core pixel; brush: one per 8-connected painted-block patch
- *  (`patchesOf`, row-major-first), because each patch is hatched on its own
- *  bbox — the union frame between far-apart patches stays photo. */
-function patchMasksOf(c: Core, canvas: Rect, cw: number, ch: number): { mask: Uint8Array; count: number; bbox: Rect }[] {
+/** Test hook: emitted stroke angles (mod π) of the most recent scratch() call. */
+let hookAngles: number[] = [];
+export function lastStrokeAngles(): number[] {
+  return hookAngles;
+}
+
+/** Per-patch hide mask in canvas-local coords + its bounding box + pixel
+ *  coords. Rect: one patch of every core pixel; brush: one per 8-connected
+ *  painted-block patch (`patchesOf`, row-major-first), because each patch is
+ *  hatched on its own bbox — the union frame between far-apart patches stays
+ *  photo. */
+function patchMasksOf(c: Core, canvas: Rect, cw: number, ch: number): { mask: Uint8Array; count: number; bbox: Rect; xs: Int32Array; ys: Int32Array }[] {
   const kx0 = c.core.x0 - canvas.x0;
   const ky0 = c.core.y0 - canvas.y0;
   const kw = c.core.x1 - c.core.x0;
   const kh = c.core.y1 - c.core.y0;
   const B = c.b;
   const cols = Math.ceil(kw / B);
-  const out: { mask: Uint8Array; count: number; bbox: Rect }[] = [];
+  const out: { mask: Uint8Array; count: number; bbox: Rect; xs: Int32Array; ys: Int32Array }[] = [];
   for (const blocks of patchesOf(c)) {
     const mask = new Uint8Array(cw * ch);
     for (let j = 0; j * B < kh; j++) {
@@ -93,10 +124,14 @@ function patchMasksOf(c: Core, canvas: Rect, cw: number, ch: number): { mask: Ui
     }
     let count = 0;
     let minX = cw, minY = ch, maxX = -1, maxY = -1;
+    const xs: number[] = [];
+    const ys: number[] = [];
     for (let y = 0; y < ch; y++) {
       for (let x = 0; x < cw; x++) {
         if (mask[y * cw + x] === 0) continue;
         count++;
+        xs.push(x);
+        ys.push(y);
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -104,7 +139,7 @@ function patchMasksOf(c: Core, canvas: Rect, cw: number, ch: number): { mask: Ui
       }
     }
     if (count === 0) continue; // a patch the canvas cannot reach
-    out.push({ mask, count, bbox: { x0: minX, y0: minY, x1: maxX + 1, y1: maxY + 1 } });
+    out.push({ mask, count, bbox: { x0: minX, y0: minY, x1: maxX + 1, y1: maxY + 1 }, xs: Int32Array.from(xs), ys: Int32Array.from(ys) });
   }
   return out;
 }
@@ -168,23 +203,105 @@ function pickDirections(rng: Rng): number[] {
   return dirs;
 }
 
-/** One individual stroke: slightly curved, random length, random overshoot
- *  0–40% of stroke length on either end, noise-displaced, slight splay,
- *  occasional fork. Width set separately. Overshoot that would leave `lim` is
- *  trimmed to a random share of `over` inside it, so the end keeps its normal
- *  taper and the ends stay scattered instead of sharing the margin line. */
-function makeStroke(rng: Rng, cx: number, cy: number, ang: number, halfSpan: number, L: number, baseWidth: number, noiseSeed: number, lim: Lim): StrokePt[] | null {
+/** Second-moments PCA of pixels (xs[k], ys[k]) for k = ind? ind[i] : i,
+ *  i in [from,to): principal angle (mod π) + axis-length ratio. */
+function pcaOf(xs: Int32Array, ys: Int32Array, from: number, to: number, ind?: Int32Array): { ang: number; ratio: number } {
+  const n = to - from;
+  if (n < 1) return { ang: 0, ratio: 1 };
+  let sx = 0;
+  let sy = 0;
+  for (let i = from; i < to; i++) {
+    const k = ind === undefined ? i : ind[i]!;
+    sx += xs[k]!;
+    sy += ys[k]!;
+  }
+  const cx = sx / n;
+  const cy = sy / n;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (let i = from; i < to; i++) {
+    const k = ind === undefined ? i : ind[i]!;
+    const dx = xs[k]! - cx;
+    const dy = ys[k]! - cy;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const t = (sxx + syy) / 2;
+  const d = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
+  const ratio = Math.sqrt(Math.max(t + d, 1) / Math.max(t - d, 1));
+  return { ang, ratio };
+}
+
+/** Per-patch shape: principal axis + elongation, extents along/across it, and
+ *  a few slices along the long axis with their own local direction so a wavy
+ *  painted band keeps its local tangent (a straight band's slices just return
+ *  the global axis). segOf[i] is the slice of pixel i. */
+type PatchShape = { theta: number; ratio: number; longE: number; shortE: number; segAng: Float64Array; segOf: Int32Array };
+
+function shapeOfPatch(xs: Int32Array, ys: Int32Array, count: number): PatchShape {
+  const { ang: theta, ratio } = pcaOf(xs, ys, 0, count);
+  const ct = Math.cos(theta);
+  const st = Math.sin(theta);
+  let tMin = Infinity;
+  let tMax = -Infinity;
+  let uMin = Infinity;
+  let uMax = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const t = xs[i]! * ct + ys[i]! * st;
+    const u = -xs[i]! * st + ys[i]! * ct;
+    if (t < tMin) tMin = t;
+    if (t > tMax) tMax = t;
+    if (u < uMin) uMin = u;
+    if (u > uMax) uMax = u;
+  }
+  const longE = Math.max(1, tMax - tMin);
+  const shortE = Math.max(1, uMax - uMin);
+  // slices only matter once the patch is elongated enough to scratch along
+  const K = ratio <= RATIO_ROUND ? 1 : clampRange(Math.round(longE / Math.max(4 * shortE, 120)), 1, 6);
+  const segOf = new Int32Array(count);
+  const segAng = new Float64Array(K).fill(theta);
+  if (K === 1) return { theta, ratio, longE, shortE, segAng, segOf };
+  const binW = longE / K;
+  const bins: number[][] = Array.from({ length: K }, () => []);
+  for (let i = 0; i < count; i++) {
+    const b = clampRange(Math.floor((xs[i]! * ct + ys[i]! * st - tMin) / binW), 0, K - 1);
+    segOf[i] = b;
+    bins[b]!.push(i);
+  }
+  for (let b = 0; b < K; b++) {
+    // too few pixels (or too square a slice) to trust a local axis: keep theta
+    if (bins[b]!.length < 16) continue;
+    const seg = pcaOf(xs, ys, 0, bins[b]!.length, Int32Array.from(bins[b]!));
+    if (seg.ratio >= 1.2) segAng[b] = seg.ang;
+  }
+  return { theta, ratio, longE, shortE, segAng, segOf };
+}
+
+/** Angle difference of two directions (π-periodic), in [0, π/2]. */
+function dirDist(a: number, b: number): number {
+  let d = Math.abs(a - b) % Math.PI;
+  if (d > Math.PI / 2) d = Math.PI - d;
+  return d;
+}
+
+/** One individual stroke: slightly curved, random length, random overshoot on
+ *  either end, noise-displaced, slight splay, occasional fork. Width set
+ *  separately. Overshoot past `box` (the patch bbox grown by the spread
+ *  allowance) or `lim` is trimmed to a random share of `over` inside it, so
+ *  the end keeps its normal taper and the ends stay scattered instead of
+ *  sharing the trim line. */
+function makeStroke(rng: Rng, cx: number, cy: number, ang: number, len: number, over: number, baseWidth: number, noiseSeed: number, box: Lim, lim: Lim): StrokePt[] | null {
   const dx = Math.cos(ang), dy = Math.sin(ang);
-  const px = -dy, py = dx;
-  const perpOff = (rng.random() * 2 - 1) * halfSpan; // random perpendicular offset
-  // random length: 0.4..1.4 of span; overshoot random 0..OVERSHOOT·len on each end
-  const len = L * (0.4 + rng.random());
-  const over = OVERSHOOT * len;
   let s0 = -len / 2 - rng.random() * over;
   let s1 = len / 2 + rng.random() * over;
-  const clip = spineSpan(cx + px * perpOff, cy + py * perpOff, dx, dy, lim);
-  if (s0 < clip.t0) s0 = clip.t0 + rng.random() * over;
-  if (s1 > clip.t1) s1 = clip.t1 - rng.random() * over;
+  for (const r of [box, lim]) {
+    const clip = spineSpan(cx, cy, dx, dy, r);
+    if (s0 < clip.t0) s0 = clip.t0 + rng.random() * over;
+    if (s1 > clip.t1) s1 = clip.t1 - rng.random() * over;
+  }
   if (s1 - s0 < Math.max(4, baseWidth)) return null; // misses the allowed rect, or a speck
   const steps = Math.max(2, Math.ceil((s1 - s0) / 2));
   const phase = rng.random() * Math.PI * 2;
@@ -194,8 +311,8 @@ function makeStroke(rng: Rng, cx: number, cy: number, ang: number, halfSpan: num
   for (let s = 0; s <= steps; s++) {
     const f = s / steps;
     const along = s0 + f * (s1 - s0);
-    const perp = perpOff + curveAmp * Math.sin(along * curveFreq + phase); // slight curvature
-    pts.push({ x: cx + dx * along + px * perp, y: cy + dy * along + py * perp, w: 0 });
+    const perp = curveAmp * Math.sin(along * curveFreq + phase); // slight curvature
+    pts.push({ x: cx + dx * along + -dy * perp, y: cy + dy * along + dx * perp, w: 0 });
   }
   let smoothed = smooth(pts, 1);
   smoothed = addNoise(smoothed, noiseSeed);
@@ -241,8 +358,8 @@ function applyWidths(pts: StrokePt[], base: number, rng: Rng): void {
 }
 
 /** Occasional fork: a short branch splaying off the end. It may not leave the
- *  allowed rect either; a fork that does not fit is dropped. */
-function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number, lim: Lim): StrokePt[] | null {
+ *  allowed rects either; a fork that does not fit is dropped. */
+function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number, box: Lim, lim: Lim): StrokePt[] | null {
   if (pts.length < 3) return null;
   const fromEnd = rng.random() < 0.5;
   const root = fromEnd ? pts[pts.length - 1] : pts[0];
@@ -253,7 +370,7 @@ function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number,
   const ang = Math.atan2(dy, dx) + (rng.random() < 0.5 ? 1 : -1) * (0.4 + rng.random() * 0.6);
   const fx = Math.cos(ang), fy = Math.sin(ang);
   let L = baseWidth * (1.5 + rng.random() * 2);
-  L = Math.min(L, spineSpan(root.x, root.y, fx, fy, lim).t1);
+  L = Math.min(L, spineSpan(root.x, root.y, fx, fy, lim).t1, spineSpan(root.x, root.y, fx, fy, box).t1);
   if (L < baseWidth) return null;
   const forkPts: StrokePt[] = [
     { x: root.x, y: root.y, w: root.w },
@@ -263,48 +380,70 @@ function forkOf(pts: StrokePt[], rng: Rng, baseWidth: number, noiseSeed: number,
   return smooth(forkPts, 1);
 }
 
-/** One frantic pass at one dominant direction: scatter individual readable
- *  strokes across the hide bbox, random lengths/ends, occasional skip/fork. */
+/** One frantic pass: scatter individual readable strokes across the patch,
+ * each anchored at a random hide pixel, its direction, length and overshoot
+ * following the patch's shape and the Spread setting, random ends, occasional
+ * skip/fork. */
 function addPass(
   rng: Rng,
   stroke: Uint8Array,
   edge: Uint8Array,
   cross: Uint8Array,
   height: Float32Array,
-  bbox: Rect,
+  p: { xs: Int32Array; ys: Int32Array; count: number; bbox: Rect },
+  shape: PatchShape,
   cw: number,
   ch: number,
   baseWidth: number,
   violence: number,
-  ang: number,
+  spread: number,
+  passAng: number,
   tmp: Uint8Array,
   lim: Lim,
 ): void {
-  const bw = Math.max(1, bbox.x1 - bbox.x0);
-  const bh = Math.max(1, bbox.y1 - bbox.y0);
-  const cx = (bbox.x0 + bbox.x1) / 2;
-  const cy = (bbox.y0 + bbox.y1) / 2;
-  const dx = Math.cos(ang), dy = Math.sin(ang);
-  const px = -dy, py = dx;
-  const halfLen = Math.hypot(bw, bh) / 2;
-  const halfPerp = (Math.abs(px) * bw + Math.abs(py) * bh) / 2;
-  // stroke span ~ a fraction of the box; scatter across the whole bbox + overrun
-  const span = Math.max(baseWidth * 2, halfLen * 0.9);
-  const nStrokes = Math.max(1, Math.round((bw * bh * 0.5) / (span * baseWidth * 1.3)) + Math.round(2 * violence));
-  const overrun = halfLen * 0.25; // strokes may run past the core; padding
+  const { xs, ys, count, bbox } = p;
+  const halfDiag = Math.hypot(shape.longE, shape.shortE) / 2;
+  const span = Math.max(baseWidth * 2, halfDiag * 0.7);
+  const nStrokes = Math.max(2, Math.round((count * 0.5) / (span * baseWidth * 1.3)) + Math.round(2 * violence));
+  // 0 round patch → 1 elongated patch (blend zone in between)
+  const k = clamp01((shape.ratio - RATIO_ROUND) / (RATIO_LONG - RATIO_ROUND));
   const noiseSeed0 = rng.randrange(1 << 28);
 
   for (let s = 0; s < nStrokes; s++) {
     if (rng.random() < SKIP_PROB) continue; // occasional skip
-    // scattered start: random along + random perp across bbox + overrun
-    const scx = cx + (rng.random() * 2 - 1) * (halfLen + overrun) * 0.5 + px * (rng.random() * 2 - 1) * halfPerp;
-    const scy = cy + (rng.random() * 2 - 1) * (halfLen + overrun) * 0.5 + py * (rng.random() * 2 - 1) * halfPerp;
-    const sang = ang + (rng.random() * 2 - 1) * 0.08; // slight angle jitter
-    const strokePts = makeStroke(rng, scx, scy, sang, halfPerp * 0.5, span, baseWidth, noiseSeed0 + s * 131, lim);
+    // anchor at a random hide pixel: strokes target the painted patch itself
+    const r = rng.randrange(count);
+    const cx = xs[r]! + 0.5;
+    const cy = ys[r]! + 0.5;
+    let ang: number;
+    if (rng.random() < ALONG_SHARE * k) {
+      // along the shape: the local slice direction, random ±10–25° tilt each
+      ang = shape.segAng[shape.segOf[r]!]! + (rng.random() < 0.5 ? 1 : -1) * (TILT_LO + rng.random() * (TILT_HI - TILT_LO)) * DEG;
+    } else if (rng.random() < k) {
+      ang = rng.random() * Math.PI; // the rest cross at random angles
+    } else {
+      ang = passAng + (rng.random() * 2 - 1) * 0.08; // today's dominant directions (round patches)
+    }
+    // stroke length follows the patch's own extent in the stroke's direction;
+    // the wide 0.25..1.0 range scatters ends along the shape like real
+    // back-and-forth scratching instead of every stroke spanning it full length
+    const extent = shape.longE * Math.cos(dirDist(ang, shape.theta)) + shape.shortE * Math.sin(dirDist(ang, shape.theta));
+    const len = extent * (0.25 + 0.75 * rng.random());
+    // Spread: reach past the patch, from ~10% of its short side (tight) to the
+    // old wild overshoot; scaled to the patch, never to the whole photo
+    const over = (1 - spread) * TIGHT_FRAC * shape.shortE + spread * (OVERSHOOT * len + 0.25 * halfDiag);
+    const box: Lim = {
+      lox: bbox.x0 - over,
+      hix: bbox.x1 + over,
+      loy: bbox.y0 - over,
+      hiy: bbox.y1 + over,
+    };
+    const strokePts = makeStroke(rng, cx, cy, ang, len, over, baseWidth, noiseSeed0 + s * 131, box, lim);
     if (strokePts === null) continue;
+    hookAngles.push(((ang % Math.PI) + Math.PI) % Math.PI);
     emit(strokePts, stroke, edge, cross, height, cw, ch, tmp);
     if (rng.random() < FORK_PROB) {
-      const fork = forkOf(strokePts, rng, baseWidth, noiseSeed0 + s * 131 + 7, lim);
+      const fork = forkOf(strokePts, rng, baseWidth, noiseSeed0 + s * 131 + 7, box, lim);
       if (fork !== null) emit(fork, stroke, edge, cross, height, cw, ch, tmp);
     }
   }
@@ -388,8 +527,10 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
   if (cw <= 0 || ch <= 0) return;
 
   const violence = clamp01(a.scratchViolence);
+  const spread = clamp01(a.scratchSpread ?? ANALOG_DEFAULTS.scratchSpread!);
   const baseWidth = 2 + 8 * clamp01(a.scratchWidth);
   const target = Math.min(1, BASE_FLOOR + 0.1 * violence);
+  hookAngles = [];
 
   // strokes never reach a canvas side that is not an image border (owner fix:
   // strokes cut there showed a box); at an image border they run off the photo
@@ -416,22 +557,25 @@ export function scratch(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: R
   const height = new Float32Array(n);
   const tmp = new Uint8Array(n); // reused per-stroke raster scratch
 
-  // each 8-connected patch gets its own bbox, directions and overshoot, so
+  // each 8-connected patch gets its own shape, directions and overshoot, so
   // far-apart patches never hatch the frame between them (owner fix)
   for (const p of patches) {
     const dirs = pickDirections(rng); // 2–3 crossing dominant directions per patch
+    const shape = shapeOfPatch(p.xs, p.ys, p.count);
 
-    // frantic passes until coverage target or 40 passes; each pass picks one direction
+    // frantic passes until coverage target or 40 passes; each pass picks one
+    // dominant direction for the round strokes, the rest follow the shape
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      const ang = dirs[rng.randrange(dirs.length)]!;
-      addPass(rng, stroke, edge, cross, height, p.bbox, cw, ch, baseWidth, violence, ang, tmp, lim);
+      const passAng = dirs[rng.randrange(dirs.length)]!;
+      addPass(rng, stroke, edge, cross, height, p, shape, cw, ch, baseWidth, violence, spread, passAng, tmp, lim);
       if (coverage(stroke, p.mask, p.count) >= target) break;
     }
 
-    // guarantee the 0.85 floor: straight hatch passes at the smallest width
+    // guarantee the 0.85 floor: straight hatch passes at the smallest width;
+    // their reach past the bbox follows Spread too (tight at 0)
     if (coverage(stroke, p.mask, p.count) < BASE_FLOOR) {
       const { x0, y0, x1, y1 } = p.bbox;
-      const ov = 12;
+      const ov = 3 + 9 * spread;
       const hx0 = Math.max(x0 - ov, lim.lox);
       const hx1 = Math.min(x1 + ov, lim.hix);
       const hy0 = Math.max(y0 - ov, lim.loy);

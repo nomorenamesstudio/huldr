@@ -61,22 +61,24 @@ describe('clampSetting', () => {
 
 
 describe('ANALOG_SLIDERS', () => {
-  it('has the five sliders with plain labels and 0..1 ranges', () => {
+  it('has the six sliders with plain labels and 0..1 ranges', () => {
     expect(ANALOG_SLIDERS.map((s) => [s.key, s.label, s.group])).toEqual([
       ['burnSize', 'Spread', 'burn'],
       ['burnRim', 'Rim', 'burn'],
       ['tearRough', 'Roughness', 'tear'],
+      ['scratchSpread', 'Spread', 'scratch'],
       ['scratchViolence', 'Violence', 'scratch'],
       ['scratchWidth', 'Stroke width', 'scratch'],
     ]);
     for (const s of ANALOG_SLIDERS as AnalogSliderSpec[]) {
-      expect(s).toMatchObject({ min: 0, max: 1, step: 0.05, default: 0.5 });
+      expect(s).toMatchObject({ min: 0, max: 1, step: 0.05 });
+      expect(ANALOG_DEFAULTS[s.key]).toBe(s.default); // Scratch Spread ships at 0.35, the rest at 0.5
     }
   });
 
   it('ANALOG_DEFAULTS values sit on each grid', () => {
     for (const spec of ANALOG_SLIDERS) {
-      expect(clampSetting(spec, ANALOG_DEFAULTS[spec.key])).toBe(ANALOG_DEFAULTS[spec.key]);
+      expect(clampSetting(spec, ANALOG_DEFAULTS[spec.key] ?? spec.default)).toBe(ANALOG_DEFAULTS[spec.key]);
     }
     expect(ANALOG_DEFAULTS.backdrop).toBe('white');
   });

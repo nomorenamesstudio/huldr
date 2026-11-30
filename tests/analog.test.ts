@@ -69,7 +69,7 @@ function expectDetailIndependent(source: Img, regions: Region[], perturb: (img: 
 const ANALOG: { a: AnalogSettings; label: string }[] = [];
 for (const backdrop of ['white', 'dark', 'transparent'] as const) {
   ANALOG.push({ a: { ...ANALOG_DEFAULTS, backdrop }, label: `${backdrop} defaults` });
-  for (const key of ['burnSize', 'burnRim', 'tearRough', 'scratchViolence', 'scratchWidth'] as const)
+  for (const key of ['burnSize', 'burnRim', 'tearRough', 'scratchViolence', 'scratchWidth', 'scratchSpread'] as const)
     for (const v of [0, 1] as const) ANALOG.push({ a: { ...ANALOG_DEFAULTS, backdrop, [key]: v }, label: `${backdrop} ${key} ${v}` });
 }
 
@@ -174,6 +174,7 @@ describe('analog fuzz', () => {
         tearRough: rng.random(),
         scratchViolence: rng.random(),
         scratchWidth: rng.random(),
+        scratchSpread: rng.random(),
       };
       const s = analogSettings(rng.randrange(1000000), a);
       const src = noisyImg(Wf, Hf, 50 + n);

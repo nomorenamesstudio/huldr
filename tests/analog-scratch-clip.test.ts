@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createImg, type Img, type Rect } from '../src/img.ts';
 import { renderAll } from '../src/glitch/pipeline.ts';
+import { lastStrokeAngles } from '../src/analog/scratch.ts';
 import {
   ANALOG_DEFAULTS,
   DEFAULTS,
@@ -69,8 +70,8 @@ function flatImg(w: number, h: number, v: number): Img {
   return img;
 }
 
-function scratchSettings(seed: number, scratchViolence: number, scratchWidth: number): Settings {
-  return { ...DEFAULTS, technique: 'analog', seed, analog: { ...ANALOG_DEFAULTS, scratchViolence, scratchWidth } };
+function scratchSettings(seed: number, scratchViolence: number, scratchWidth: number, scratchSpread: number = ANALOG_DEFAULTS.scratchSpread ?? 0.35): Settings {
+  return { ...DEFAULTS, technique: 'analog', seed, analog: { ...ANALOG_DEFAULTS, scratchViolence, scratchWidth, scratchSpread } };
 }
 
 describe('scratch clip: no clipping container', () => {
@@ -177,5 +178,116 @@ describe('painted shapes: no photo windows inside (owner phone test)', () => {
         if (out.data[(y * w + x) * 4] !== 90) touched++;
       }
     expect(touched / n).toBeGreaterThan(0.3);
+  });
+});
+
+// Owner fix 3 "eye bands covered the whole face": Spread drives how far
+// gouges reach past the painted area, and stroke directions follow the
+// shape (second-moment axis per patch).
+const TW = 640;
+const TH = 480;
+const DEG = Math.PI / 180;
+
+/** One solid painted band on the block grid, and the exact rect it covers. */
+function bandRegion(id: number, x0: number, y0: number, x1: number, y1: number): { region: BrushRegion; rect: Rect } {
+  const cols = TW / MCU;
+  const rows = TH / MCU;
+  const blocks = new Uint8Array(cols * rows);
+  const i0 = Math.floor(x0 / MCU);
+  const i1 = Math.ceil(x1 / MCU);
+  const j0 = Math.floor(y0 / MCU);
+  const j1 = Math.ceil(y1 / MCU);
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) blocks[j * cols + i] = 1;
+  return {
+    region: { id, kind: 'brush', blocks, cols, rows, analog: 'scratch' },
+    rect: { x0: i0 * MCU, y0: j0 * MCU, x1: i1 * MCU, y1: j1 * MCU },
+  };
+}
+
+/** Angle difference of two π-periodic directions, in [0, π/2]. */
+function dirDist(a: number, b: number): number {
+  let d = Math.abs(a - b) % Math.PI;
+  return d > Math.PI / 2 ? Math.PI - d : d;
+}
+
+describe('scratch: Spread control (owner phone test)', () => {
+  // a thin horizontal painted band, like the owner's eye bands
+  const { region, rect } = bandRegion(1, 176, 208, 480, 256);
+
+  /** Share of pixels farther than 24 px from the band that differ from the flat source. */
+  const farDiffers = (image: Img): number => {
+    let n = 0;
+    let bad = 0;
+    for (let y = 0; y < TH; y++)
+      for (let x = 0; x < TW; x++) {
+        if (rectDist(x, y, rect) <= 24) continue;
+        n++;
+        const p = (y * TW + x) * 4;
+        if (image.data[p] === GREY && image.data[p + 1] === GREY && image.data[p + 2] === GREY && image.data[p + 3] === 255) continue;
+        bad++;
+      }
+    return bad / n;
+  };
+
+  it('spread 0 stays tight: >= 98% of pixels farther than 24 px from the band equal the source; with 1 fewer do', () => {
+    const tight = farDiffers(renderAll(flatImg(TW, TH, GREY), [region], scratchSettings(1, 0.5, 0.5, 0)).image);
+    expect(tight).toBeLessThanOrEqual(0.02);
+    expect(farDiffers(renderAll(flatImg(TW, TH, GREY), [region], scratchSettings(1, 0.5, 0.5, 1)).image)).toBeGreaterThan(tight);
+  });
+
+  it('spread 0 still covers >= 85% of the band with gouges (dark source: luma >= 160)', () => {
+    const image = renderAll(flatImg(TW, TH, 40), [region], scratchSettings(1, 0.5, 0.5, 0)).image;
+    let total = 0;
+    let ok = 0;
+    for (let y = rect.y0; y < rect.y1; y++)
+      for (let x = rect.x0; x < rect.x1; x++) {
+        total++;
+        const p = (y * TW + x) * 4;
+        if (0.299 * image.data[p] + 0.587 * image.data[p + 1] + 0.114 * image.data[p + 2] >= 160) ok++;
+      }
+    expect(ok / total).toBeGreaterThanOrEqual(0.85);
+  });
+});
+
+describe('scratch: direction follows the shape', () => {
+  /** Circular mean of π-periodic stroke angles. */
+  const circMean = (angles: number[]): number => {
+    let sx = 0;
+    let sy = 0;
+    for (const a of angles) {
+      sx += Math.cos(2 * a);
+      sy += Math.sin(2 * a);
+    }
+    return Math.atan2(sy, sx) / 2;
+  };
+
+  /** Largest empty gap between sorted stroke directions, in degrees. A band's
+   *  strokes fill a ±25° wedge plus random crossers (small gap); a cross-hatched
+   *  box leaves a huge empty wedge between its dominant directions. */
+  const maxGap = (angles: number[]): number => {
+    const s = [...angles].sort((a, b) => a - b);
+    let g = Math.PI - (s[s.length - 1]! - s[0]!);
+    for (let i = 1; i < s.length; i++) g = Math.max(g, s[i]! - s[i - 1]!);
+    return g / DEG;
+  };
+
+  it('elongated shapes scratch along their length; a square box is not dominated by one direction', () => {
+    const cases: { name: string; region: BrushRegion; axis: number | null }[] = [
+      { name: 'horizontal 300x48 band', region: bandRegion(2, 176, 208, 480, 256).region, axis: 0 },
+      { name: 'vertical 48x300 band', region: bandRegion(3, 288, 80, 336, 400).region, axis: Math.PI / 2 },
+      { name: '160x160 box', region: bandRegion(4, 240, 160, 400, 320).region, axis: null },
+    ];
+    for (const { name, region, axis } of cases) {
+      renderAll(flatImg(TW, TH, GREY), [region], scratchSettings(2, 0.5, 0.5));
+      const angles = lastStrokeAngles();
+      expect(angles.length, `${name}: stroke sample`).toBeGreaterThanOrEqual(20);
+      if (axis === null) {
+        // today's all-direction cross-hatching: a huge empty wedge between clusters
+        expect(maxGap(angles), `${name}: one direction dominates`).toBeGreaterThan(90);
+      } else {
+        expect(dirDist(circMean(angles), axis), `${name}: mean stroke angle off the band's axis`).toBeLessThanOrEqual(30 * DEG);
+        expect(maxGap(angles), `${name}: scratches do not hug the band`).toBeLessThan(90);
+      }
+    }
   });
 });

@@ -6,7 +6,7 @@ export function sanitizeAnalog(a: unknown): AnalogSettings {
   const o = a !== null && typeof a === 'object' ? (a as Record<string, unknown>) : {};
   const num = (key: keyof Omit<AnalogSettings, 'backdrop'>): number => {
     const v = o[key];
-    return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : ANALOG_DEFAULTS[key];
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : ANALOG_DEFAULTS[key] ?? 0.5;
   };
   return {
     backdrop: o.backdrop === 'dark' || o.backdrop === 'transparent' ? o.backdrop : 'white',
@@ -15,6 +15,7 @@ export function sanitizeAnalog(a: unknown): AnalogSettings {
     tearRough: num('tearRough'),
     scratchViolence: num('scratchViolence'),
     scratchWidth: num('scratchWidth'),
+    scratchSpread: num('scratchSpread'),
   };
 }
 
