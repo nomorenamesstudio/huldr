@@ -74,23 +74,10 @@ const NEAR_EDGE = 0.15;
 const BINS = 1440; // angular resolution of the outline (0.25° per bin)
 const TOOTH = 1.1; // fine irregular tooth along the edge, px, never long spikes
 const TOOTH_WAVELENGTH = 4.5; // px between tooth features
-/** edge jaggedness, px: JAG_BASE at tearRough 0, + JAG_SPAN at 1, in two scales. */
-const JAG_BASE = 3;
-const JAG_SPAN = 11;
-const JAG_WAVELENGTH = 55; // px between the long jags
-const JAG2_SPAN = 6;
-const JAG2_WAVELENGTH = 10; // px between the shorter ones
-/** deep bays bitten out of the tear path at roughness 1, px and px apart. */
-const NOTCH_DEPTH = 34;
-const NOTCH_WAVELENGTH = 34;
-/** how far a bay may cut below the smooth envelope, px (containment still holds it). */
-const BAY_BELOW = 15;
-/** vertex radii: the corner ellipse × (1 .. 1 + VERTEX_SPAN × spread); spread grows with `tearRough`. */
-const VERTEX_SPAN = 0.4;
+/** an occasional bite out of the tear line at roughness 1, px. */
+const EDGE_BAY = 7;
 /** angular blend (bins) where a near-edge tear sweeps out to the image border. */
 const CUT_BLEND = 100; // 25°
-/** containment envelope half-width, bins (15°). */
-const ENVELOPE = 60;
 /** how far past the image border a near-edge tear reaches, so the edge itself is torn off. */
 const EDGE_OVERSHOOT = 24;
 
@@ -176,10 +163,7 @@ function blurBins(v: Float32Array, k: number): Float32Array {
  *   CANVAS_MARGIN inside the canvas (containment still wins).
  */
 function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number, ch: number, canvas: Rect, W: number, H: number): Uint8Array {
-  const cx = (info.pleft + info.pright) / 2;
-  const cy = (info.ptop + info.pbottom) / 2;
-  const a = ((info.pright - info.pleft) / 2) * Math.SQRT2;
-  const b = ((info.pbottom - info.ptop) / 2) * Math.SQRT2;
+  const { cx, cy, th: axis, ratio, a, b } = patchShapeOf(info, cw);
   const binOf = (dx: number, dy: number): number => {
     const t = Math.atan2(dy, dx) / (2 * Math.PI);
     return Math.floor((t < 0 ? t + 1 : t) * BINS) % BINS;
@@ -203,81 +187,52 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
     contain[bn] = m + 2;
   }
 
-  // a smooth envelope over the containment (≥ it everywhere: each blurred value
-  // averages window maxima that all cover this bin), so the outline never
-  // follows the box's straight sides or corners
-  const wide = new Float32Array(BINS);
-  for (let bn = 0; bn < BINS; bn++) {
-    let mx = 0;
-    for (let j = -ENVELOPE; j <= ENVELOPE; j++) mx = Math.max(mx, contain[(bn + j + BINS) % BINS]!);
-    wide[bn] = mx;
-  }
-  const env = blurBins(wide, ENVELOPE);
-
   // canvas sides that are image borders may be crossed; the others keep a margin
   const imgL = canvas.x0 === 0, imgR = canvas.x1 === W, imgT = canvas.y0 === 0, imgB = canvas.y1 === H;
   const nearPx = NEAR_EDGE * Math.min(W, H);
 
-  // --- vertices: 5–12 seeded angles, radii from the corner ellipse × 1.0–1.4 ---
-  const prng = new Rng(nseed);
-  // bigger torn areas get more vertices, so no single run is hundreds of px long;
-  // roughness adds more, so a violent rip changes direction far more often
-  const perim = 2 * Math.PI * Math.sqrt((a * a + b * b) / 2);
-  const nv = clamp(5 + Math.round(perim / 280) + Math.round(3 * tearRough), 5, 12);
-  const step = (2 * Math.PI) / nv;
-  const spread = 0.2 + 0.8 * tearRough; // vertex spread grows with rough
-  const vTh: number[] = [];
-  const vR: number[] = [];
-  const vBow: number[] = [];
-  const vBin: number[] = [];
-  for (let k = 0; k < nv; k++) {
-    const th = (k + (prng.random() * 2 - 1) * (0.12 + 0.2 * tearRough)) * step;
-    const co = Math.cos(th);
-    const si = Math.sin(th);
-    const bn = binOf(co, si);
-    const ell = 1 / (Math.sqrt((co / a) ** 2 + (si / b) ** 2) || 1e-9);
-    vTh.push(th);
-    vR.push(Math.max(ell * 0.85, env[bn]!) * (1 + VERTEX_SPAN * spread * prng.random()));
-    vBow.push((prng.random() * 2 - 1) * (3.5 + 7 * tearRough)); // each run bows, never a spike
-    vBin.push(bn);
-  }
-  // per-bin run lookup: bins from vertex k to vertex k+1 sit on run k
-  const chordOf = new Int32Array(BINS);
-  const spanOf = new Int32Array(BINS);
-  for (let k = 0; k < nv; k++) {
-    const b0 = vBin[k]!;
-    const b1 = vBin[(k + 1) % nv]!;
-    const span = (b1 - b0 + BINS) % BINS;
-    for (let j = 0; j < span; j++) {
-      chordOf[(b0 + j) % BINS] = k;
-      spanOf[(b0 + j) % BINS] = span;
-    }
-  }
+  // --- the target's own shape, not a cloud: a superellipse in the patch's
+  // principal-axis frame. A long box becomes a strip (two near-parallel tear
+  // lines, short torn ends); a squarer box a ragged chunk; the margin is a
+  // share of the target's short side, so the tear never swells into a lobed
+  // butterfly. The exponent closes the corners: 5 (chunk) to 10 (strip) ---
+  const shortSide = 2 * b;
+  const margin = shortSide * (0.1 + 0.1 * tearRough);
+  const A = a + margin * 1.3;
+  const B = b + margin;
+  const nExp = 5 + 5 * smoothstep((ratio - 1.15) / 1.7);
+  const srng = new Rng(nseed ^ 0x7b1d);
+  const tiltK = (srng.random() * 2 - 1) * (0.02 + 0.05 * tearRough); // not quite parallel, not a lobe
+  // a tear line wanders a few % of the strip width, at two scales, plus a fine raggedness
+  const ampW = 1 + 2.2 * tearRough + 0.022 * B;
+  const ampW2 = 0.7 + 1.5 * tearRough;
+  const ringW = Math.max(8, (A + B) / 2);
 
-  const ampJag = JAG_BASE + JAG_SPAN * tearRough;
   const r = new Float32Array(BINS);
-  const jag = new Float32Array(BINS); // applied after the sweep, so swept runs stay ragged too
   const toImg = new Float32Array(BINS);
   const lim = new Float32Array(BINS);
   const cut = new Float32Array(BINS);
+  const ext = new Float32Array(BINS);
+  const bayAmt = new Float32Array(BINS);
   for (let bn = 0; bn < BINS; bn++) {
     const th = ((bn + 0.5) / BINS) * 2 * Math.PI;
-    const co = Math.cos(th), si = Math.sin(th);
-    // radius along the run: eased between the two vertices (a torn edge curves;
-    // a straight chord would sag onto the box and echo its rectangle)
-    const k = chordOf[bn]!;
-    const kn = (k + 1) % nv;
-    const b0 = vBin[k]!;
-    const runT = clamp((((bn - b0 + BINS) % BINS) + 0.5) / (spanOf[bn]! || 1), 0, 1);
-    const ease = runT * runT * (3 - 2 * runT);
-    const rr = vR[k]! * (1 - ease) + vR[kn]! * ease + vBow[k]! * Math.sin(Math.PI * runT);
-    // jaggedness at two scales, sampled on the circle of the local radius: periodic
-    // around the outline, and its features stay real px at any photo size
-    const ring = env[bn]!;
-    jag[bn] =
-      (valueNoise(co * (ring / JAG_WAVELENGTH) + 4.7, si * (ring / JAG_WAVELENGTH) - 2.3, nseed ^ 0x4d4d) - 0.5) * 2 * ampJag +
-      (valueNoise(co * (ring / JAG2_WAVELENGTH) - 1.9, si * (ring / JAG2_WAVELENGTH) + 6.1, nseed ^ 0x2e2e) - 0.5) * 2 * JAG2_SPAN * tearRough;
-    r[bn] = Math.max(env[bn]!, rr);
+    const co = Math.cos(th);
+    const si = Math.sin(th);
+    const phi = th - axis;
+    const cp = Math.cos(phi);
+    const sp = Math.sin(phi);
+    // superellipse radius: |cos/A|^n + |sin/B|^n = 1
+    const q = Math.pow(Math.abs(cp) / A, nExp) + Math.pow(Math.abs(sp) / B, nExp);
+    let rr = q > 0 ? Math.pow(q, -1 / nExp) : Math.max(A, B);
+    rr *= 1 + tiltK * cp; // one end of the strip sits a little wider: a tilt
+    // the tear line's own wander, sampled on circles around the patch so it is
+    // periodic and its features stay real px at any photo size
+    rr += (valueNoise(co * (ringW / 70) + 3.7, si * (ringW / 70) - 5.1, nseed ^ 0x4d4d) - 0.5) * 2 * ampW;
+    rr += (valueNoise(co * (ringW / 22) - 1.9, si * (ringW / 22) + 6.1, nseed ^ 0x2e2e) - 0.5) * 2 * ampW2;
+    // an occasional bite out of the edge, only where the tear is violent
+    const nib = smoothstep((valueNoise(co * (ringW / 45), si * (ringW / 45) + 8.1, nseed ^ 0x7a7a) - 0.55) * 6);
+    bayAmt[bn] = EDGE_BAY * tearRough * nib;
+    r[bn] = Math.max(contain[bn]!, rr);
     // distance along the ray to an image border that is also a canvas border
     let t = Infinity;
     if (imgL && co < 0) t = Math.min(t, -cx / co);
@@ -292,27 +247,21 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
     if (!imgT && si < 0) l = Math.min(l, (CANVAS_MARGIN - cy) / si);
     if (!imgB && si > 0) l = Math.min(l, (ch - CANVAS_MARGIN - cy) / si);
     lim[bn] = l;
-    // sweep out to the border only where it is near and reachable inside the canvas
-    cut[bn] = t - contain[bn]! <= nearPx && t + EDGE_OVERSHOOT <= l ? 1 : 0;
+    // sweep out to the border only where the tear itself is near it and can reach
+    // it; a strip whose cap already touches the border must not balloon sideways
+    const gap = t - r[bn]!;
+    cut[bn] = gap <= nearPx && t + EDGE_OVERSHOOT <= l ? 1 : 0;
+    ext[bn] = smoothstep((nearPx - gap) / nearPx);
   }
   const cutW = blurBins(cut, CUT_BLEND);
   for (let bn = 0; bn < BINS; bn++) {
-    const th = ((bn + 0.5) / BINS) * 2 * Math.PI;
-    const co = Math.cos(th);
-    const si = Math.sin(th);
-    const w = smoothstep(cutW[bn]! * 2); // full sweep where the edge is clearly near
+    const w = smoothstep(cutW[bn]! * 2) * ext[bn]!; // full sweep where the edge is clearly near
     const target = Math.min(toImg[bn]! + EDGE_OVERSHOOT, lim[bn]! - 1);
     if (w > 0 && target > r[bn]!) r[bn] = r[bn]! + (target - r[bn]!) * w;
-    // deep bays bitten out of the path: the violent rip's notches, which may cut
-    // below the smooth envelope (only containment still holds them). Not under an
-    // edge sweep — there the piece is torn off the border, not bitten into.
-    const ring = env[bn]!;
-    const notch = smoothstep((valueNoise(co * (ring / NOTCH_WAVELENGTH), si * (ring / NOTCH_WAVELENGTH) + 8.1, nseed ^ 0x7a7a) - 0.5) * 2.6);
-    const bay = NOTCH_DEPTH * tearRough * notch * Math.max(0, 1 - 2 * w);
-    const floor = bay > 0 ? Math.max(contain[bn]!, env[bn]! - BAY_BELOW * tearRough) : env[bn]!;
-    if (bay > 0) r[bn] = Math.max(floor, r[bn]! - bay);
-    // jaggedness on top of everything, floored, capped by the canvas fit
-    r[bn] = Math.max(floor, Math.min(r[bn]! + jag[bn]!, lim[bn]!));
+    // a bite out of the tear line, never under an edge sweep (there it is torn off the border)
+    const bay = bayAmt[bn]! * Math.max(0, 1 - 2 * w);
+    if (bay > 0) r[bn] = Math.max(contain[bn]!, r[bn]! - bay);
+    r[bn] = Math.min(r[bn]!, lim[bn]!);
     r[bn] = Math.max(contain[bn]!, r[bn]!);
   }
 
@@ -329,11 +278,54 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
       const rr = r[b0]! * (1 - fr) + r[b1]! * fr;
       const cc = Math.max(contain[b0]!, contain[b1]!);
       // fine tooth: a 2D field in px, so its size is the same at every radius
-      const tooth = (valueNoise(dx / TOOTH_WAVELENGTH, dy / TOOTH_WAVELENGTH, nseed ^ 0x1f1f) - 0.5) * 2 * (TOOTH + 1.6 * tearRough);
+      const tooth = (valueNoise(dx / TOOTH_WAVELENGTH, dy / TOOTH_WAVELENGTH, nseed ^ 0x1f1f) - 0.5) * 2 * (TOOTH + 1.4 * tearRough);
       if (Math.hypot(dx, dy) <= Math.max(cc, rr + tooth)) m[y * cw + x] = 1;
     }
   }
   return m;
+}
+
+/** Second-moment shape of one patch: centroid, principal axis, half-extents
+ *  along/across it, and the axis ratio (≥ 2 a strip, ~1 a chunk) — the same
+ *  PCA Scratch-out uses, so a tear follows what it hides. */
+function patchShapeOf(info: PatchInfo, cw: number): { cx: number; cy: number; th: number; ratio: number; a: number; b: number } {
+  const n = info.pixels.length;
+  let sx = 0;
+  let sy = 0;
+  for (const idx of info.pixels) {
+    const x = idx % cw;
+    sx += x + 0.5;
+    sy += (idx - x) / cw + 0.5;
+  }
+  const cx = sx / n;
+  const cy = sy / n;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const idx of info.pixels) {
+    const x = idx % cw;
+    const dx = x + 0.5 - cx;
+    const dy = (idx - x) / cw + 0.5 - cy;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const t = (sxx + syy) / 2;
+  const dd = Math.sqrt(Math.max(0, ((sxx - syy) / 2) ** 2 + sxy * sxy));
+  const ratio = Math.sqrt(Math.max(t + dd, 1) / Math.max(t - dd, 1));
+  const ct = Math.cos(th);
+  const st = Math.sin(th);
+  let a = 1;
+  let b = 1;
+  for (const idx of info.pixels) {
+    const x = idx % cw;
+    const dx = x + 0.5 - cx;
+    const dy = (idx - x) / cw + 0.5 - cy;
+    a = Math.max(a, Math.abs(dx * ct + dy * st));
+    b = Math.max(b, Math.abs(-dx * st + dy * ct));
+  }
+  return { cx, cy, th, ratio, a, b };
 }
 
 /** Chamfer distance from each pixel to `seed`, 4-connected, plus the seed
@@ -760,6 +752,16 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
           const ii = Math.floor(y) * cw + Math.floor(x);
           if (torn[ii] !== 0) break; // must stay on the photo side
           blend(x, y, 0.62, true);
+          // a faint dark side, like the wall of a hairline crack: no floating shadow
+          const dx2 = Math.floor(x) + 1;
+          const dy2 = Math.floor(y) + 1;
+          if (dx2 >= 0 && dy2 >= 0 && dx2 < cw && dy2 < ch) {
+            const jj = dy2 * cw + dx2;
+            if (torn[jj] === 0 && hideMask[jj] === 0 && bandSet[jj] === 0) {
+              const q = jj * 4;
+              for (let chn = 0; chn < 3; chn++) data[q + chn] = clamp(Math.round(data[q + chn]! * 0.86), 0, 255);
+            }
+          }
         }
       }
     }

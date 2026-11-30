@@ -512,3 +512,99 @@ describe('the small details stay: cracks in the print, hairs in the hole', () =>
     });
   }
 });
+
+describe('the tear follows the shape it hides', () => {
+  // Flat photo, Dark backdrop: the hole is the near-black region, the print is
+  // 128, so the hole's own silhouette can be measured off the render.
+  const flatAt = (w: number, h: number): Img => {
+    const img: Img = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    for (let i = 0; i < w * h; i++) {
+      img.data[i * 4] = 128;
+      img.data[i * 4 + 1] = 128;
+      img.data[i * 4 + 2] = 128;
+      img.data[i * 4 + 3] = 255;
+    }
+    return img;
+  };
+  const lumAt = (img: Img, x: number, y: number): number => {
+    const p = (y * img.width + x) * 4;
+    return 0.299 * img.data[p]! + 0.587 * img.data[p + 1]! + 0.114 * img.data[p + 2]!;
+  };
+  /** The hole itself: the biggest 4-connected region of backdrop pixels. Crack
+   *  walls next to the tear darken a few pixels of the photo; they are specks
+   *  and must not count as hole. */
+  function holeComponent(img: Img, r: Rect): { x0: number; y0: number; x1: number; y1: number } {
+    const cw = r.x1 - r.x0;
+    const chh = r.y1 - r.y0;
+    const seen = new Uint8Array(cw * chh);
+    const dark = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < cw && y < chh && lumAt(img, r.x0 + x, r.y0 + y) < 60;
+    let best = { x0: 0, y0: 0, x1: 0, y1: 0, n: 0 };
+    const stack: number[] = [];
+    for (let y = 0; y < chh; y++)
+      for (let x = 0; x < cw; x++) {
+        if (seen[y * cw + x] || !dark(x, y)) continue;
+        stack.length = 0;
+        stack.push(y * cw + x);
+        seen[y * cw + x] = 1;
+        let n = 0;
+        let x0 = x;
+        let x1 = x;
+        let y0 = y;
+        let y1 = y;
+        while (stack.length > 0) {
+          const i = stack.pop()!;
+          const px = i % cw;
+          const py = (i - px) / cw;
+          n++;
+          if (px < x0) x0 = px;
+          if (px > x1) x1 = px;
+          if (py < y0) y0 = py;
+          if (py > y1) y1 = py;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = px + dx;
+            const ny = py + dy;
+            if (nx < 0 || ny < 0 || nx >= cw || ny >= chh || seen[ny * cw + nx]) continue;
+            if (!dark(nx, ny)) continue;
+            seen[ny * cw + nx] = 1;
+            stack.push(ny * cw + nx);
+          }
+        }
+        if (n > best.n) best = { x0: r.x0 + x0, y0: r.y0 + y0, x1: r.x0 + x1, y1: r.y0 + y1, n };
+      }
+    expect(best.n).toBeGreaterThan(0);
+    return best;
+  }
+
+  for (const seed of [1, 2, 3]) {
+    for (const tearRough of [0, 1] as const) {
+      it(`a 600x60 band is torn as a strip, not a butterfly (seed ${seed}, tearRough ${tearRough})`, () => {
+        const Wt = 800;
+        const Ht = 600;
+        const boxH = 60;
+        const region: RectRegion = { id: 1, kind: 'rect', x: 100, y: 210, w: 600, h: boxH, analog: 'tear' };
+        const { image, dirty } = renderTear(flatAt(Wt, Ht), region, seed, { backdrop: 'dark', tearRough });
+        expect(dirty.length).toBe(0 + 1);
+        const hole = holeComponent(image, dirty[0]!);
+        const height = hole.y1 - hole.y0 + 1;
+        expect(height, `hole height ${height} vs box ${boxH}`).toBeLessThanOrEqual(1.8 * boxH);
+      });
+    }
+  }
+
+  for (const seed of [1, 2, 3]) {
+    it(`a band across the whole photo is torn right off both edges (seed ${seed})`, () => {
+      const Wt = 320;
+      const Ht = 240;
+      const region: RectRegion = { id: 1, kind: 'rect', x: 0, y: 100, w: Wt, h: 60, analog: 'tear' };
+      const { image } = renderTear(flatAt(Wt, Ht), region, seed, { backdrop: 'dark', tearRough: 0.5 });
+      let left = 0;
+      let right = 0;
+      for (let y = 0; y < Ht; y++) {
+        if (lumAt(image, 0, y) < 60) left++;
+        if (lumAt(image, Wt - 1, y) < 60) right++;
+      }
+      expect(left, 'left column is torn off').toBeGreaterThan(0);
+      expect(right, 'right column is torn off').toBeGreaterThan(0);
+    });
+  }
+});
