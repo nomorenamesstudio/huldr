@@ -1,0 +1,62 @@
+import { cropImg, pasteImg, type Img, type Rect } from '../img.ts';
+import { hashSeed, Rng } from '../rng.ts';
+import { cellSize, erase } from '../glitch/erase.ts';
+import { coreOf } from '../glitch/geometry.ts';
+import { shapeMask, shapeOf } from '../glitch/shape.ts';
+import { MCU, type Core, type Region, type Settings } from '../types.ts';
+import { soften } from './blur.ts';
+import { effectOf } from './sanitize.ts';
+
+/** Canvas padding share of the core's long side, enough for scorch halo, tear shadow and chips. */
+const ANALOG_PAD = 0.35;
+
+/** The analog canvas: the core padded by ANALOG_PAD on every side, clamped to the
+ *  image. Rounded up to the block grid — shapeOf indexes blocks from
+ *  (core.x0 - canvas.x0), which must land on whole blocks (spec §5.9 grid rule). */
+function canvasOfAnalog(c: Core, W: number, H: number): Rect {
+  const pad = Math.ceil((ANALOG_PAD * Math.max(c.core.x1 - c.core.x0, c.core.y1 - c.core.y0)) / c.b) * c.b;
+  return {
+    x0: Math.max(0, c.core.x0 - pad),
+    y0: Math.max(0, c.core.y0 - pad),
+    x1: Math.min(W, c.core.x1 + pad),
+    y1: Math.min(H, c.core.y1 + pad),
+  };
+}
+
+/**
+ * Apply one analog region to `out` in place and return the canvas rect it
+ * touched (null when the region hides nothing) — the same contract as
+ * applyRegion. Steps (plan Task 1): core at a fixed B = 16 whatever the glitch
+ * block size is, plain core/hide shape (jag 0), the existing erase, a soften
+ * blur over the erased area, then the box's effect. After the erase nothing
+ * inside the shape depends on more than cell means, and soften only reads
+ * erased or visible pixels, so the v0.1 detail-independence argument holds.
+ */
+export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null {
+  const c = coreOf(region, out.width, out.height, MCU);
+  if (c === null) return null;
+  const rng = new Rng(region.seed ?? hashSeed(s.seed, region.id));
+  const canvas = canvasOfAnalog(c, out.width, out.height);
+  const cw = canvas.x1 - canvas.x0;
+  const ch = canvas.y1 - canvas.y0;
+
+  // jag 0: the shape is exactly the core blocks (rect) or the hide blocks (brush)
+  const shape = shapeOf(c, canvas, 0, rng);
+  erase(out, c, shape, canvas, rng);
+
+  const o = cropImg(out, canvas);
+  // soften: σ around half the erase cell size, the same cell size the erase used
+  soften(o, shapeMask(shape, MCU, cw, ch), cellSize(c.hide === null ? c.core : { x0: 0, y0: 0, x1: c.w, y1: c.h }, MCU) / 2);
+
+  switch (effectOf(region)) {
+    case 'burn':
+      break; // Task 3
+    case 'tear':
+      break; // Task 5
+    case 'scratch':
+      break; // Task 4
+  }
+
+  pasteImg(out, o, canvas.x0, canvas.y0);
+  return canvas;
+}

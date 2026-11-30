@@ -10,6 +10,8 @@ import { erase } from './erase.ts';
 import { boxDownscale, nearestUpscale } from './resample.ts';
 import { scramble } from './scramble.ts';
 import { shapeMask, shapeOf, shapeRect } from './shape.ts';
+import { applyAnalog } from '../analog/apply.ts';
+import { sanitizeAnalog } from '../analog/sanitize.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
@@ -101,12 +103,16 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
 /**
  * Clone the source and apply every region in id order; each region reads the
  * output of the ones before it (spec §5.5), with its own per-region RNG.
+ * Settings.technique 'analog' routes every region through applyAnalog; missing
+ * (or 'glitch') keeps the v0.1 pipeline byte-for-byte.
  */
 export function renderAll(source: Img, regions: Region[], s: Settings): { image: Img; dirty: Rect[] } {
   const image = cloneImg(source);
   const dirty: Rect[] = [];
+  // trust boundary: analog settings arrive over the worker protocol; sanitize once for every region
+  const settings: Settings = s.technique === 'analog' ? { ...s, analog: sanitizeAnalog(s.analog) } : s;
   for (const region of [...regions].sort((a, b) => a.id - b.id)) {
-    const rect = applyRegion(image, region, s);
+    const rect = settings.technique === 'analog' ? applyAnalog(image, region, settings) : applyRegion(image, region, settings);
     if (rect !== null) dirty.push(rect);
   }
   return { image, dirty };

@@ -3,10 +3,18 @@ import type { Rect } from './img.ts';
 /** UI grid block size in image px; the engine's block size is B = MCU * scale (spec §5.9). */
 export const MCU = 16;
 
-export type RectRegion = { id: number; kind: 'rect'; x: number; y: number; w: number; h: number; seed?: number; auto?: boolean }; // auto: made by Find eyes
-export type BrushRegion = { id: number; kind: 'brush'; blocks: Uint8Array; cols: number; rows: number; seed?: number };
+export type RectRegion = { id: number; kind: 'rect'; x: number; y: number; w: number; h: number; seed?: number; auto?: boolean; analog?: AnalogEffect }; // auto: made by Find eyes
+export type BrushRegion = { id: number; kind: 'brush'; blocks: Uint8Array; cols: number; rows: number; seed?: number; analog?: AnalogEffect };
 // blocks: one byte per 16 px image block, cols = ceil(W/16), rows = ceil(H/16); 1 = hidden
 export type Region = RectRegion | BrushRegion;
+
+// analog (0.2): the per-box effect is kept even while in Glitch mode, so switching
+// back and forth keeps each box's pick (design: State)
+export type AnalogEffect = 'burn' | 'tear' | 'scratch';
+export type Backdrop = 'white' | 'dark' | 'transparent';
+// numbers are 0..1 sliders, one value per effect shared by all boxes with it
+export type AnalogSettings = { backdrop: Backdrop; burnSize: number; burnRim: number; tearRough: number; scratchViolence: number; scratchWidth: number };
+export const ANALOG_DEFAULTS: AnalogSettings = { backdrop: 'white', burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5 };
 
 export type Settings = {
   intensity: number;
@@ -16,8 +24,11 @@ export type Settings = {
   scramble: boolean;
   scale: number;
   colour: 'auto' | 'colour' | 'mono'; // spec §5.10
+  // optional so every existing Settings literal still type-checks; missing = glitch / ANALOG_DEFAULTS
+  technique?: 'glitch' | 'analog';
+  analog?: AnalogSettings;
 };
-export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto' }; // seed randomised by UI
+export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto', technique: 'glitch', analog: ANALOG_DEFAULTS }; // seed randomised by UI
 
 /** Largest block-size scale the engine accepts: B = 16 × 12 = 192 px. */
 export const MAX_SCALE = 12;
