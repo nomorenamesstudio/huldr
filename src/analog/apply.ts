@@ -7,11 +7,12 @@ import { ANALOG_DEFAULTS, MCU, type AnalogEffect, type Core, type Region, type S
 import { soften } from './blur.ts';
 import { burn } from './burn.ts';
 import { effectOf } from './sanitize.ts';
+import { tear } from './tear.ts';
 
 /** Canvas padding share of the core's long side, per effect: burn needs room
- *  for its lobed hole, char rim, scorch band and halo (review round 2); the
- *  others match the plan's 0.35. */
-const PAD: Record<AnalogEffect, number> = { burn: 0.6, tear: 0.35, scratch: 0.35 };
+ *  for its lobed hole, char rim, scorch band and halo, tear for its outline,
+ *  paper strip and shadow; scratch keeps the plan's 0.35. */
+const PAD: Record<AnalogEffect, number> = { burn: 0.6, tear: 0.6, scratch: 0.35 };
 
 /** The analog canvas: the core padded on every side by the effect's share of
  *  the core's long side, clamped to the image. Rounded up to the block grid —
@@ -58,7 +59,8 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
       burn(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng);
       break;
     case 'tear':
-      break; // Task 5
+      tear(o, canvas, c, s.analog ?? ANALOG_DEFAULTS, rng, { W: out.width, H: out.height });
+      break;
     case 'scratch':
       break; // Task 4
   }

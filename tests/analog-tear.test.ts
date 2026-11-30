@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import type { Img, Rect } from '../src/img.ts';
+import { renderAll } from '../src/glitch/pipeline.ts';
+import { hidePixels } from '../src/analog/patches.ts';
+import { backdropRgba } from '../src/analog/backdrop.ts';
+import { MCU, type AnalogSettings, type Backdrop, type BrushRegion, type RectRegion, type Region } from '../src/types.ts';
+import { noisyImg } from './helpers.ts';
+
+const W = 320;
+const H = 240;
+const BACKDROPS: Backdrop[] = ['white', 'dark', 'transparent'];
+
+// rect + brush with two 8-connected... two far-apart painted patches
+const RECT: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 60, analog: 'tear' };
+const BRUSH: BrushRegion = (() => {
+  const cols = W / MCU;
+  const rows = H / MCU;
+  const blocks = new Uint8Array(cols * rows);
+  for (let j = 8; j <= 10; j++) for (let i = 8; i <= 10; i++) blocks[j * cols + i] = 1;
+  for (let j = 3; j <= 4; j++) for (let i = 15; i <= 17; i++) blocks[j * cols + i] = 1;
+  return { id: 2, kind: 'brush', blocks, cols, rows, analog: 'tear' };
+})();
+
+const ANALOG_DEFAULTS_SAFE = { backdrop: 'white' as Backdrop, burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5 };
+
+function renderTear(src: Img, region: Region, seed: number, a: Partial<AnalogSettings>): { image: Img; dirty: Rect[] } {
+  const analog: AnalogSettings = { ...ANALOG_DEFAULTS_SAFE, ...a };
+  return renderAll(src, [region], { technique: 'analog', seed, analog, intensity: 0.7, bleed: 1, jag: 2, scramble: true, scale: 1, colour: 'auto' });
+}
+
+describe('tear coverage', () => {
+  for (const seed of [1, 2, 3]) {
+    for (const region of [RECT, BRUSH] as const) {
+      for (const backdrop of BACKDROPS) {
+        for (const tearRough of [0, 1] as const) {
+          it(`every hidePixels pixel equals backdropRgba(${backdrop}) (seed ${seed}, ${region.kind}, tearRough ${tearRough})`, () => {
+            const src = noisyImg(W, H, 31);
+            const { image } = renderTear(src, region, seed, { backdrop, tearRough });
+            const hide = hidePixels(region, W, H);
+            const [r, g, b, al] = backdropRgba(backdrop);
+            let checked = 0;
+            for (let i = 0; i < W * H; i++) {
+              if (hide[i] === 0) continue;
+              checked++;
+              const p = i * 4;
+              expect([image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]], `pixel ${i % W},${Math.floor(i / W)}`).toEqual([r, g, b, al]);
+            }
+            expect(checked).toBeGreaterThan(0);
+          });
+        }
+      }
+    }
+  }
+});
+
+describe('tear near an edge', () => {
+  const s: AnalogSettings = { ...ANALOG_DEFAULTS_SAFE, backdrop: 'transparent', tearRough: 0.5 };
+
+  function outsideDirtyDiffers(render: { image: Img; dirty: Rect[] }, source: Img): number {
+    let bad = 0;
+    for (let y = 0; y < source.height; y++) {
+      for (let x = 0; x < source.width; x++) {
+        if (render.dirty.some((r) => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1)) continue;
+        const p = (y * source.width + x) * 4;
+        for (let c = 0; c < 4; c++)
+          if (render.image.data[p + c] !== source.data[p + c]) {
+            bad++;
+            break;
+          }
+      }
+    }
+    return bad;
+  }
+
+  function checks(src: Img, region: RectRegion, borderSide: 'left' | 'bottom-right'): void {
+    const render = renderAll(src, [region], { technique: 'analog', seed: 9, analog: s, intensity: 0.7, bleed: 1, jag: 2, scramble: true, scale: 1, colour: 'auto' });
+
+    // coverage holds
+    const hide = hidePixels(region, W, H);
+    const [r, g, b, al] = backdropRgba(s.backdrop);
+    for (let i = 0; i < W * H; i++) {
+      if (hide[i] === 0) continue;
+      const p = i * 4;
+      expect([render.image.data[p], render.image.data[p + 1], render.image.data[p + 2], render.image.data[p + 3]]).toEqual([r, g, b, al]);
+    }
+
+    // containment: outside the returned dirty rect equals the source
+    expect(render.dirty.length).toBe(1);
+    expect(outsideDirtyDiffers(render, src)).toBe(0);
+
+    // the torn area reaches the image border
+    const borderPixels: number[] = [];
+    if (borderSide === 'left') {
+      for (let y = 0; y < H; y++) borderPixels.push(y * W); // x = 0
+    } else {
+      for (let y = 0; y < H; y++) borderPixels.push(y * W + (W - 1)); // right
+      for (let x = 0; x < W; x++) borderPixels.push((H - 1) * W + x); // bottom
+    }
+    const reached = borderPixels.some((i) => {
+      const p = i * 4;
+      return (
+        render.image.data[p] !== src.data[p] ||
+        render.image.data[p + 1] !== src.data[p + 1] ||
+        render.image.data[p + 2] !== src.data[p + 2] ||
+        render.image.data[p + 3] !== src.data[p + 3]
+      );
+    });
+    expect(reached, 'torn area reaches the image border').toBe(true);
+  }
+
+  it('a box touching the left edge', () => {
+    checks(noisyImg(W, H, 41), { id: 1, kind: 'rect', x: 0, y: 90, w: 90, h: 60, analog: 'tear' }, 'left');
+  });
+
+  it('a box in the bottom-right corner', () => {
+    checks(noisyImg(W, H, 41), { id: 1, kind: 'rect', x: W - 60, y: H - 50, w: 60, h: 50, analog: 'tear' }, 'bottom-right');
+  });
+});
+
+describe('Review Focus 4 — two far-apart patches', () => {
+  it('midpoint pixel equals the source', () => {
+    const src = noisyImg(W, H, 77);
+    const region: BrushRegion = (() => {
+      const cols = W / MCU;
+      const rows = H / MCU;
+      const blocks = new Uint8Array(cols * rows);
+      for (let j = 4; j <= 6; j++) for (let i = 4; i <= 6; i++) blocks[j * cols + i] = 1; // top-left patch
+      for (let j = 12; j <= 14; j++) for (let i = 14; i <= 16; i++) blocks[j * cols + i] = 1; // far bottom-right patch
+      return { id: 3, kind: 'brush', blocks, cols, rows, analog: 'tear' };
+    })();
+    for (const backdrop of BACKDROPS) {
+      const { image } = renderTear(src, region, 5, { backdrop, tearRough: 1 });
+      // a pixel midway between the two patch centres is untouched
+      const c1x = 5 * MCU + 8;
+      const c1y = 5 * MCU + 8;
+      const c2x = 15 * MCU + 8;
+      const c2y = 13 * MCU + 8;
+      const mx = Math.floor((c1x + c2x) / 2);
+      const my = Math.floor((c1y + c2y) / 2);
+      const p = (my * W + mx) * 4;
+      expect([image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]], `midpoint (${mx},${my}) backdrop ${backdrop}`).toEqual([
+        src.data[p],
+        src.data[p + 1],
+        src.data[p + 2],
+        src.data[p + 3],
+      ]);
+    }
+  });
+});
+
+describe('canvas-edge rule (lead)', () => {
+  // Review requirement 1: no backdrop pixel touches the canvas border unless that canvas border is also the image border.
+  const Wf = 320;
+  const Hf = 240;
+  const flat: Img = { width: Wf, height: Hf, data: new Uint8ClampedArray(Wf * Hf * 4).fill(0) };
+  (() => {
+    for (let i = 0; i < Wf * Hf; i++) {
+      flat.data[i * 4] = 128;
+      flat.data[i * 4 + 1] = 128;
+      flat.data[i * 4 + 2] = 128;
+      flat.data[i * 4 + 3] = 255;
+    }
+  })();
+
+  const CASES: { name: string; region: Region }[] = [
+    { name: 'centered', region: { id: 1, kind: 'rect', x: 100, y: 60, w: 120, h: 100, analog: 'tear' } },
+    { name: 'left edge', region: { id: 1, kind: 'rect', x: 0, y: 60, w: 90, h: 60, analog: 'tear' } },
+    { name: 'bottom-right corner', region: { id: 1, kind: 'rect', x: Wf - 60, y: Hf - 60, w: 60, h: 60, analog: 'tear' } },
+    { name: 'top-left corner', region: { id: 1, kind: 'rect', x: 0, y: 0, w: 60, h: 60, analog: 'tear' } },
+  ];
+
+  for (const backdrop of BACKDROPS) {
+    for (const { name, region } of CASES) {
+      it(`no backdrop pixel on a non-image canvas border (${name}, ${backdrop})`, () => {
+        const { image, dirty } = renderAll(flat, [region], { technique: 'analog', seed: 5, analog: { ...ANALOG_DEFAULTS_SAFE, backdrop }, intensity: 0.7, bleed: 1, jag: 2, scramble: true, scale: 1, colour: 'auto' });
+        const [r, g, b, a] = backdropRgba(backdrop);
+        const r0 = dirty[0]!;
+        const cw = r0.x1 - r0.x0;
+        const chh = r0.y1 - r0.y0;
+        const bd = (x: number, y: number): boolean => {
+          const p = ((r0.y0 + y) * Wf + (r0.x0 + x)) * 4;
+          return image.data[p] === r && image.data[p + 1] === g && image.data[p + 2] === b && image.data[p + 3] === a;
+        };
+        let viol = 0;
+        for (let y = 0; y < chh; y++) {
+          if (bd(0, y) && r0.x0 !== 0) viol++;
+          if (bd(cw - 1, y) && r0.x1 !== Wf) viol++;
+        }
+        for (let x = 0; x < cw; x++) {
+          if (bd(x, 0) && r0.y0 !== 0) viol++;
+          if (bd(x, chh - 1) && r0.y1 !== Hf) viol++;
+        }
+        expect(viol).toBe(0);
+      });
+    }
+  }
+});
+
+describe('Review Focus 3 — transparent backdrop', () => {
+  it('every alpha-0 pixel has RGB (242,238,228)', () => {
+    const src = noisyImg(W, H, 99);
+    for (const region of [RECT, BRUSH] as const) {
+      const { image } = renderTear(src, region, 2, { backdrop: 'transparent', tearRough: 0.5 });
+      let anyTransparent = false;
+      for (let i = 0; i < W * H; i++) {
+        const p = i * 4;
+        if (image.data[p + 3] !== 0) continue;
+        anyTransparent = true;
+        expect([image.data[p], image.data[p + 1], image.data[p + 2]], `pixel ${i % W},${Math.floor(i / W)}`).toEqual([242, 238, 228]);
+      }
+      expect(anyTransparent).toBe(true);
+    }
+  });
+});
