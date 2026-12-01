@@ -20,18 +20,6 @@ huldr is a free, open-source photo censor that runs in your browser. It scrubs e
 </table>
 <p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
-## Why it exists
-
-> *huldr* (Old Norse): hidden. Also the name of a seiðr witch in the Ynglinga saga.
-
-Privacy and anonymity keep becoming a bigger part of everyday life, and a face in a photo gives away more than most of us think. So I wanted an aesthetic way to scrub identity out of our photos, one that still looks good when you post it. The usual tools didn’t cut it. Blur can be partly reversed. Fine pixelation keeps more detail than it looks like it does. Most glitch filters only shuffle pixels around, which leaves a jigsaw a patient person can put back together. And a black bar is honest, but it’s ugly and it shouts that something was hidden.
-
-So huldr is a privacy tool first. Before any glitch happens, it averages the area away in coarse cells and adds noise. That destroys the detail for good. Then it scrambles and corrupts what's left, so the censor reads as “this JPEG broke here”, not “someone hid something here”. The glitch is the costume; the erase is the censor.
-
-If a glitch isn't the mood, Analog covers the spot the way a print gets damaged: Burn melts a charred hole through it, Tear rips the piece out to the dark page behind, and Scratch-out keys the person away. Every edit has Undo and Redo now, so nothing you try is permanent. The erase underneath is the same non-negotiable one as always.
-
-That’s a testable claim, not a promise. The [detail-independence test](docs/ARCHITECTURE.md#privacy-invariants-and-the-tests-that-pin-them) changes pixels inside the censored area while keeping each cell’s average, and the whole exported image has to stay byte-identical. If any trace of the original detail reached the output, inside the box or smuggled outside it, the test would fail.
-
 ## How to use it
 
 <p align="center"><img src="docs/demo/huldr-demo.gif" alt="Screen recording: Find eyes covers both faces of a couple, then Look switches to Analog and tries Tear, Scratch-out and Burn, zooming in, raising Burn's spread and brushing a few small burns into the corners" width="100%"></p>
@@ -56,10 +44,20 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
 
 ## Analog
 
-When a glitch isn't the mood, Analog damages the print instead. Burn melts a charred hole through the photo, Tear rips the piece out to the dark page behind, and Scratch-out keys the person away in frantic key scratches. Each has its own settings in Look, and every edit still has Undo and Redo.
+When a glitch isn't the mood, Analog damages the print instead. Burn melts a charred hole through the photo, Tear rips the piece out to the dark page behind, and Scratch-out keys the person away in frantic key scratches. Each has its own settings in Look, and every edit still has Undo and Redo. Underneath, the erase is the same one Glitch uses.
 
 <p align="center"><img src="docs/images/analog-trio.jpg" alt="Three portraits, each with the eyes gone: burned through to a dark hole with a charred rim on a woman against a yellow wall, torn out to a ragged white paper edge on a man in a black beanie, and scratched out in a burst of white key marks on a woman in a striped shirt; each photo also has a few smaller burns or tears near its corners" width="100%"></p>
 <p align="center"><sub>Burn, Tear and Scratch-out. Photos by <a href="https://unsplash.com/photos/CGKYNN3uuVo">Filipp Romanovski</a>, <a href="https://unsplash.com/photos/D6t70k8F28w">Jessica Radanavong</a> and <a href="https://unsplash.com/photos/QXevDflbl8A">Štefan Štefančík</a> on Unsplash</sub></p>
+
+## Why it exists
+
+> *huldr* (Old Norse): hidden. Also the name of a seiðr witch in the Ynglinga saga.
+
+Privacy and anonymity keep becoming a bigger part of everyday life, and a face in a photo gives away more than most of us think. So I wanted an aesthetic way to scrub identity out of our photos, one that still looks good when you post it. The usual tools didn’t cut it. Blur can be partly reversed. Fine pixelation keeps more detail than it looks like it does. Most glitch filters only shuffle pixels around, which leaves a jigsaw a patient person can put back together. And a black bar is honest, but it’s ugly and it shouts that something was hidden.
+
+So huldr is a privacy tool first. Before any glitch happens, it averages the area away in coarse cells and adds noise. That destroys the detail for good. Then it scrambles and corrupts what's left, so the censor reads as “this JPEG broke here”, not “someone hid something here”. The glitch is the costume; the erase is the censor.
+
+That’s a testable claim, not a promise. The [detail-independence test](docs/ARCHITECTURE.md#privacy-invariants-and-the-tests-that-pin-them) changes pixels inside the censored area while keeping each cell’s average, and the whole exported image has to stay byte-identical. If any trace of the original detail reached the output, inside the box or smuggled outside it, the test would fail.
 
 ## Privacy facts
 
