@@ -8,6 +8,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 - 2026-12-01 Fix: on computers, the photo fills the window below the top bar; the dock, Look panel, undo/redo and zoom float over it as cards, and Fit keeps the photo clear of them.
 - 2026-12-01 Fix: the zoom controls sit on the floating cards' grid — same left inset as undo/redo, bottom-aligned with the dock.
 - 2026-12-01 Change: hold `Space` and drag to pan the photo, like graphics software; comparing with the original moved to `\` (Lightroom's before/after key).
+- 2026-12-01 Change: on computers, the Look panel starts closed when you open a photo; open it from the dock.
 
 ## 0.2.0 (2026-11-30)
 

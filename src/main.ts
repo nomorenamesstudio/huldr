@@ -440,7 +440,6 @@ async function openFile(file: File, seq: number): Promise<void> {
   look.setImage(W, H);
   look.reset(); // a new photo starts from the default look
   defaultEffect = 'burn';
-  if (desktop.matches && !look.isOpen()) look.open();
   setTool('box');
   requestRender(true);
   history.reset(snapshot(state, defaultEffect)); // a new photo starts with an empty history
