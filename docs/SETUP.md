@@ -36,32 +36,17 @@ npx serve dist
 python3 -m http.server -d dist
 ```
 
-## The Python reference
+## The render script
 
-The look was ported from `glitchcensor.py`. The two PRNGs differ, so the outputs can't match numerically — the comparison is visual, deliberately. To render both side by side:
-
-```
-python3 -m venv .venv
-.venv/bin/pip install pillow numpy
-```
-
-Then, with a photo picked:
+`scripts/render.ts` renders one photo from the command line. It reads and writes PPM:
 
 ```
-.venv/bin/python glitchcensor.py photo.jpg ref.jpg --box X,Y,W,H --seed 7
-.venv/bin/python -c "from PIL import Image, ImageOps; ImageOps.exif_transpose(Image.open('photo.jpg')).convert('RGB').save('photo.ppm')"
+magick photo.jpg -auto-orient photo.ppm
 node scripts/render.ts photo.ppm ours.ppm --box X,Y,W,H --seed 7
+magick ours.ppm ours.png
 ```
 
-The second line strips the EXIF rotation and converts to the PPM `render.ts` reads; the third writes `ours.ppm`. Open it with an image viewer, or convert it first:
-
-```
-.venv/bin/python -c "from PIL import Image; Image.open('ours.ppm').save('ours.png')"
-```
-
-Expect the same family of look with a more abstract core in ours. `render.ts` also takes `--intensity`, `--bleed`, `--jag`, `--scale` (1–4), `--colour auto|colour|mono` and `--no-scramble`.
-
-`.venv/` and `*.ppm` are gitignored.
+It also takes `--intensity`, `--bleed`, `--jag`, `--scale` (1–4), `--colour auto|colour|mono` and `--no-scramble`. `*.ppm` is gitignored.
 
 ## Deploying to GitHub Pages
 

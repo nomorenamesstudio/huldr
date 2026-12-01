@@ -4,3 +4,12 @@ dist/
 public/wasm/
 *.ppm
 .superpowers/
+
+# private working docs (kept local)
+docs/superpowers/
+huldr-brief.md
+huldr-extension-analog.md
+glitchcensor.py
+docs/demo/huldr-demo.mp4
+docs/demo/record.mjs
+.envrc
