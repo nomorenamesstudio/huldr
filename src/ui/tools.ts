@@ -444,6 +444,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   /* ---------- pointer routing ---------- */
 
   function setCursor(p: Pt | null): void {
+    if (view.spacePan) return; // the view owns the cursor (grab) while Space is held
     if (activePointers.size > 1) return;
     const hit = !isBrushTool() && p ? hitAt(p) : null;
     // painted areas can't be dragged with Box, so they get the plain crosshair, not "move"
@@ -453,6 +454,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
 
   function onDown(e: PointerEvent): void {
     if (e.button !== 0) return; // middle-mouse pan stays with the view
+    if (view.spacePan) return; // Space is held: the left drag pans, no box or stroke starts
     if (hooks.W() === 0 || hooks.H() === 0) return;
     activePointers.add(e.pointerId);
     if (activePointers.size >= 2) {
@@ -476,6 +478,8 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   }
 
   function onMove(e: PointerEvent): void {
+    // Space-drag pans; hover, ring and cursor stand still (an in-flight stroke continues)
+    if (view.spacePan && !drag) return;
     const p = view.toImage(e.clientX, e.clientY);
     hover = p;
     hoverTouch = e.pointerType === 'touch';

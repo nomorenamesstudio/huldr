@@ -129,6 +129,25 @@ describe('sheet drag to close', () => {
   });
 });
 
+import { isCompareKey, spaceAction } from '../src/ui/keys.ts';
+
+describe('hold keys', () => {
+  it('Space pans only when the editor is up and no control owns the key', () => {
+    expect(spaceAction('other', true)).toEqual({ pan: true, prevent: true });
+    expect(spaceAction('other', false)).toEqual({ pan: false, prevent: false });
+    expect(spaceAction('text', true)).toEqual({ pan: false, prevent: false });
+    expect(spaceAction('button', true)).toEqual({ pan: false, prevent: false });
+    expect(spaceAction('slider', true)).toEqual({ pan: false, prevent: true }); // swallowed, or the panel scrolls
+  });
+  it('backslash compares, by key or by code', () => {
+    expect(isCompareKey({ key: '\\', code: 'Backslash' })).toBe(true);
+    expect(isCompareKey({ key: '\\', code: '' })).toBe(true);
+    expect(isCompareKey({ key: '§', code: 'Backslash' })).toBe(true); // layouts that print something else there
+    expect(isCompareKey({ key: 'a', code: 'KeyA' })).toBe(false);
+    expect(isCompareKey({ key: ' ', code: 'Space' })).toBe(false);
+  });
+});
+
 import { isPull } from '../src/ui/sheetdrag.ts';
 
 describe('sheet pull intent', () => {

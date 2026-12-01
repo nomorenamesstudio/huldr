@@ -5,6 +5,9 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 ## Unreleased
 
 - 2026-12-01 Change: new UI icons from MingCute (Apache-2.0); the three effect icons are custom in its style.
+- 2026-12-01 Fix: on computers, the photo fills the window below the top bar; the dock, Look panel, undo/redo and zoom float over it as cards, and Fit keeps the photo clear of them.
+- 2026-12-01 Fix: the zoom controls sit on the floating cards' grid — same left inset as undo/redo, bottom-aligned with the dock.
+- 2026-12-01 Change: hold `Space` and drag to pan the photo, like graphics software; comparing with the original moved to `\` (Lightroom's before/after key).
 
 ## 0.2.0 (2026-11-30)
 

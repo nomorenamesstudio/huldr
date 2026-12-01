@@ -39,7 +39,7 @@ That’s a testable claim, not a promise. The [detail-independence test](docs/AR
 1. **Load** a photo: tap Choose a photo, drop it in or paste it. JPEG, PNG and WebP. No photo handy? Pick one under “Try an example”.
 2. **Cover** what to hide with the tools at the bottom: **Box** (drag a rectangle), **Paint** and **Erase** (a brush with a size slider) or **Find eyes** (one tap, one box per face; choose Both eyes or Each eye, with or without eyebrows). Tap a box for **New glitch** or **Delete**.
 3. **Look** changes the style: Glitch, Spill, Ragged edge, Block size (S to XL, scaled to the photo), Colour (Auto, Colour or Mono), Shuffle pixels and Re-roll.
-4. **Original**: press and hold it, or hold `Space`, to see the photo underneath.
+4. **Original**: press and hold it, or hold `\`, to see the photo underneath. Hold `Space` and drag to pan the photo around.
 5. **Save**: phones get the share sheet (Save to Photos), Chrome on a computer asks where to save it, other browsers download `<name>_huldr.jpg`.
 
 One thing you can’t tune is the erase. No slider can weaken it, on purpose. Everything you adjust changes the costume, never the censor.

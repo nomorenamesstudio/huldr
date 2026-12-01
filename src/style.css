@@ -25,6 +25,8 @@
   --r-m: 14px;
   --r-l: 22px;
   --dock-h: 96px;
+  --float-inset: 12px; /* cards floating over the photo: distance from the photo area's edge */
+  --float-edge: 20px; /* cards pinned to a window edge (dock, Look): distance from the window edge */
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   color-scheme: dark;
@@ -163,7 +165,7 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
 .stage::after {
   content: ''; position: absolute; z-index: 4; width: 18px; height: 18px; border-radius: 50%;
   border: 2px solid var(--bone); border-right-color: transparent; opacity: 0; pointer-events: none;
-  left: calc(max(12px, env(safe-area-inset-left)) + 11px); top: 105px; /* under the undo pair */
+  left: calc(max(var(--float-inset), env(safe-area-inset-left)) + 11px); top: 105px; /* under the undo pair */
   animation: spin 0.8s linear infinite; transition: opacity 0.2s;
 }
 .stage.rendering::after { opacity: 0.85; }
@@ -250,7 +252,7 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 
 /* zoom */
 .zoom {
-  position: absolute; z-index: 4; right: 12px; top: 12px;
+  position: absolute; z-index: 4; right: var(--float-inset); top: var(--float-inset);
   display: flex; flex-direction: column; border-radius: var(--r-m); overflow: hidden;
   background: var(--slate-glass); backdrop-filter: blur(10px);
 }
@@ -264,7 +266,7 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 
 /* undo / redo (mirrors the zoom stack, on the photo's top-left) */
 .undo {
-  position: absolute; z-index: 4; left: max(12px, env(safe-area-inset-left)); top: 12px;
+  position: absolute; z-index: 4; left: max(var(--float-inset), env(safe-area-inset-left)); top: var(--float-inset);
   display: flex; flex-direction: column; border-radius: var(--r-m); overflow: hidden;
   background: var(--slate-glass); backdrop-filter: blur(10px);
 }
@@ -365,14 +367,15 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 /* ---------- computers ---------- */
 @media (min-width: 900px) {
   .top { height: 64px; padding: 0 20px; background: none; }
-  .stage { top: 64px; bottom: 96px; transition: right 0.2s var(--ease); }
-  .editor.look-open .stage { right: 336px; }
+  /* the canvas fills the window below the top bar; the cards float over it */
+  .stage { top: 64px; bottom: 0; }
   .dock {
-    left: 50%; right: auto; bottom: 20px; width: 460px; transform: translateX(-50%);
+    left: 50%; right: auto; bottom: var(--float-edge); width: 460px; transform: translateX(-50%);
     padding: 8px; border: 0; border-radius: var(--r-l);
     background: var(--slate-glass); backdrop-filter: blur(10px); box-shadow: var(--shadow);
   }
-  .zoom { right: auto; top: auto; left: 20px; bottom: 20px; flex-direction: row; }
+  /* same left inset as the undo stack, bottom-aligned with the dock */
+  .zoom { right: auto; top: auto; left: max(var(--float-inset), env(safe-area-inset-left)); bottom: var(--float-edge); flex-direction: row; }
   .zoom > * + * { border-top: 0; border-left: 1px solid var(--rule); }
   .zoom .pct { display: grid; place-items: center; min-width: 56px; padding: 0 8px; font-size: 13px; color: var(--ash); font-variant-numeric: tabular-nums; order: 2; }
   .zoom [data-z='out'] { order: 1; }
@@ -382,8 +385,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 
   .look-scrim { display: none !important; }
   .sheet.look {
-    left: auto; right: 20px; top: 76px; bottom: auto; width: 300px;
-    max-height: calc(100% - 96px);
+    left: auto; right: var(--float-edge); top: calc(64px + var(--float-inset)); bottom: auto; width: 300px;
+    max-height: calc(100% - 64px - var(--float-inset) - var(--float-edge));
     padding: 14px 18px 16px;
     border-radius: var(--r-l);
     background: var(--slate-glass); backdrop-filter: blur(10px); box-shadow: var(--shadow);

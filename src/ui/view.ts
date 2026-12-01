@@ -11,13 +11,20 @@ export const MAX_DISPLAY_PIXELS =
 /**
  * The image viewport: a display canvas (image scaled down to MAX_DISPLAY_PIXELS),
  * a pristine copy of the same bitmap behind it for "hold to compare", and a
- * screen-resolution overlay for tools. Zoom = wheel/pinch, pan = middle mouse
- * or two fingers; Space is reserved for compare, not pan.
+ * screen-resolution overlay for tools. Zoom = wheel/pinch, pan = middle mouse,
+ * Space-drag or two fingers; \ holds the original for comparison.
  */
 export class View {
   onViewChange: () => void = () => {};
 
   readonly overlay: CanvasRenderingContext2D;
+
+  /**
+   * Screen px the photo must not fit under: the floating dock (bottom) and Look
+   * side panel (right) on computers, where the canvas fills the whole window.
+   * Set by main.ts; 0 on phones, where the stage already ends above the dock.
+   */
+  insets = { right: 0, bottom: 0 };
 
   private host: HTMLElement;
   private wrap: HTMLDivElement;
@@ -40,6 +47,7 @@ export class View {
   private tx = 0;
   private ty = 0;
   private pan: { x: number; y: number } | null = null;
+  private space = false;
   private pinchDist = 0;
   private pinchMid = { x: 0, y: 0 };
   private pointers = new Map<number, { x: number; y: number }>();
@@ -142,6 +150,16 @@ export class View {
     this.host.classList.toggle('comparing', on);
   }
 
+  /** Space is held: a left drag pans (graphics-software style) instead of the tool. */
+  setSpace(on: boolean): void {
+    this.space = on;
+    this.host.style.cursor = on ? 'grab' : ''; // tools.ts re-sets it on the next move after release
+  }
+
+  get spacePan(): boolean {
+    return this.space;
+  }
+
   /** Client (screen) coordinates → full-resolution image pixels. */
   toImage(clientX: number, clientY: number): { x: number; y: number } {
     const r = this.host.getBoundingClientRect();
@@ -161,10 +179,10 @@ export class View {
     return this.z * this.sc;
   }
 
-  /** Zoom in or out around the middle of the view. */
+  /** Zoom in or out around the middle of the free area (the view minus insets). */
   zoomBy(factor: number): void {
     if (!this.bitmap) return;
-    this.zoomAt(this.host.clientWidth / 2, this.host.clientHeight / 2, factor);
+    this.zoomAt((this.host.clientWidth - this.insets.right) / 2, (this.host.clientHeight - this.insets.bottom) / 2, factor);
     this.apply();
     this.onViewChange();
   }
@@ -176,14 +194,20 @@ export class View {
 
   fit(): void {
     this.fitted = true;
-    const hw = this.host.clientWidth;
-    const hh = this.host.clientHeight;
-    if (!this.dw || !hw || !hh) return;
+    if (!this.dw) return;
+    // the photo fits into what the floating cards leave free, not the whole host
+    const hw = Math.max(1, this.host.clientWidth - this.insets.right);
+    const hh = Math.max(1, this.host.clientHeight - this.insets.bottom);
     this.z = Math.min(hw / this.dw, hh / this.dh);
     this.tx = (hw - this.dw * this.z) / 2;
     this.ty = (hh - this.dh * this.z) / 2;
     this.apply();
     this.onViewChange();
+  }
+
+  /** Fit again, but only while nothing has panned or zoomed the view away (cards came or went). */
+  refit(): void {
+    if (this.bitmap && this.fitted) this.fit();
   }
 
   /**
@@ -267,8 +291,9 @@ export class View {
   };
 
   private onDown = (e: PointerEvent): void => {
-    if (e.button === 1) {
-      e.preventDefault(); // middle button pans; suppress the autoscroll icon
+    // middle button, or Space held with the left mouse button: drag pans the photo
+    if (e.button === 1 || (this.space && e.button === 0 && e.pointerType === 'mouse')) {
+      e.preventDefault(); // suppress the autoscroll icon
       this.host.setPointerCapture(e.pointerId);
       this.pan = { x: e.clientX, y: e.clientY };
       this.host.classList.add('panning');

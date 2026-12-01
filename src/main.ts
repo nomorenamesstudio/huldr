@@ -10,6 +10,7 @@ import { assignEffects } from './ui/effects.ts';
 import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
 import { ICON } from './ui/icons.ts';
 import { copyRegions, createHistory, snapshot, type Snapshot } from './ui/history.ts';
+import { isCompareKey, spaceAction, type FocusKind } from './ui/keys.ts';
 import { mountLook } from './ui/look.ts';
 import { mountSave } from './ui/save.ts';
 import { latestWins } from './ui/serial.ts';
@@ -217,7 +218,10 @@ const dock = mountDock(editor, {
     tools.draw();
   },
   onEyesOptions: (o) => detect({ o, replace: true }),
-  onResize: () => tips.reflow(),
+  onResize: () => {
+    syncInsets(); // the dock card grew or shrank: fit must follow
+    tips.reflow();
+  },
 });
 
 const look = mountLook(editor, state.settings, {
@@ -244,6 +248,7 @@ const look = mountLook(editor, state.settings, {
   onOpenChange: (open) => {
     editor.classList.toggle('look-open', open);
     tips.reflow();
+    syncInsets(); // the side panel is over the canvas now (or isn't): refit if the view is still fitted
     // phone: move what's being edited above the sheet, so changes are visible (owner request)
     const box = tools.editedBox();
     if (open && box && !desktop.matches) {
@@ -257,6 +262,17 @@ const look = mountLook(editor, state.settings, {
     }
   },
 });
+
+// On computers the canvas fills the window, so fit() must leave room for the
+// floating cards: the Look side panel when open (right) and the dock (bottom).
+// Measured from the live elements, so no CSS size is duplicated here.
+const syncInsets = (): void => {
+  view.insets = desktop.matches
+    ? { right: look.isOpen() ? editor.clientWidth - look.el.offsetLeft : 0, bottom: editor.clientHeight - dock.el.offsetTop }
+    : { right: 0, bottom: 0 };
+  view.refit();
+};
+desktop.addEventListener('change', syncInsets);
 
 const save = mountSave(editor, {
   requestExport,
@@ -539,7 +555,7 @@ window.addEventListener('paste', (e) => {
 
 $('save').addEventListener('click', () => save.open());
 
-// Original: press and hold the button, or hold Space
+// Original: press and hold the button, or hold \ (Lightroom's before/after key)
 const original = $('original');
 const compare = (on: boolean): void => {
   if (state.W) view.showOriginal(on);
@@ -553,13 +569,31 @@ for (const t of ['pointerup', 'pointerleave', 'pointercancel'] as const) origina
 original.addEventListener('contextmenu', (e) => e.preventDefault());
 const typing = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+// what has focus, as far as Space is concerned (keys.ts decides what it does there)
+const focusKind = (t: EventTarget | null): FocusKind => {
+  if (!(t instanceof HTMLElement)) return 'other';
+  if (t instanceof HTMLInputElement && t.type === 'range') return 'slider';
+  if (typing(t)) return 'text';
+  return t instanceof HTMLButtonElement || t.tagName === 'A' ? 'button' : 'other';
+};
+// Space pans the photo, like graphics software — unless a control owns the key
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || typing(e.target) || editor.hidden) return;
+  if (e.code !== 'Space') return;
+  const a = spaceAction(focusKind(e.target), !editor.hidden);
+  if (a.prevent) e.preventDefault();
+  view.setSpace(a.pan);
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') view.setSpace(false);
+});
+window.addEventListener('blur', () => view.setSpace(false)); // no keyup arrives after a focus loss mid-hold
+window.addEventListener('keydown', (e) => {
+  if (!isCompareKey(e) || e.repeat || typing(e.target) || editor.hidden) return;
   e.preventDefault();
   compare(true);
 });
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') compare(false);
+  if (isCompareKey(e)) compare(false);
 });
 // Undo / redo: ⌘/Ctrl+Z, Shift+⌘/Ctrl+Z, ⌘/Ctrl+Y — never while typing (tools.ts's rule)
 window.addEventListener('keydown', (e) => {
