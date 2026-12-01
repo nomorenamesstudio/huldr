@@ -5,8 +5,7 @@
 
 huldr is a free, open-source photo censor that runs in your browser. It scrubs eyes, faces and anything else that gives someone away, like tattoos or name tags, for good, then covers the spot with a corrupted-JPEG glitch instead of a black bar. EXIF and GPS data are stripped on save, nothing is uploaded, and it works offline.
 
-<p align="center"><a href="https://huldr.nomorenames.studio/"><img src="https://img.shields.io/badge/-Open%20huldr%20%E2%86%92-eeece6?style=for-the-badge" alt="Open huldr" height="44"></a></p>
-<p align="center"><sub>No install, no account.</sub></p>
+**[Open huldr](https://huldr.nomorenames.studio/)**, no install and no account.
 
 <table>
   <tr>
