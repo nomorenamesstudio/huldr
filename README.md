@@ -57,17 +57,11 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
 
 When a glitch isn't the mood, Analog damages the print instead. Burn melts a charred hole through the photo, Tear rips the piece out to the dark page behind, and Scratch-out keys the person away in frantic key scratches. Each has its own settings in Look, and every edit still has Undo and Redo.
 
-<p align="center"><img src="docs/images/analog-trio.jpg" alt="Three portraits, each with the eyes gone: burned through in the first, torn out to a white paper edge in the second, scratched out in white key marks in the third" width="100%"></p>
-<p align="center"><sub>Burn, Tear and Scratch-out, at their default settings. Photos by <a href="https://unsplash.com/photos/j3lf-Jn6deo">Vince Fleming</a>, <a href="https://unsplash.com/photos/CGKYNN3uuVo">Filipp Romanovski</a> and <a href="https://unsplash.com/photos/D6t70k8F28w">Jessica Radanavong</a> on Unsplash</sub></p>
+<p align="center"><img src="docs/demo/huldr-demo.gif" alt="Screen recording: Find eyes covers both faces of a couple, then Look switches to Analog and tries Tear, Scratch-out and Burn, zooming in, raising Burn's spread and brushing a few small burns into the corners" width="100%"></p>
+<p align="center"><sub>Find eyes, then Analog: Tear, Scratch-out and Burn. Photo by <a href="https://unsplash.com/photos/9ooMr_r7BlY">Blake Carpenter</a> on Unsplash</sub></p>
 
-<p align="center"><img src="docs/images/analog-burn.jpg" alt="Before and after Burn: a smiling man in a cap, then the same photo with a charred hole burned through where his eyes were" width="100%"></p>
-<p align="center"><sub>Burn, before and after</sub></p>
-
-<p align="center"><img src="docs/images/analog-tear.jpg" alt="Before and after Tear: a woman against a yellow wall, then the same photo with the piece around her eyes torn out to a white paper edge" width="100%"></p>
-<p align="center"><sub>Tear, before and after</sub></p>
-
-<p align="center"><img src="docs/images/analog-scratch.jpg" alt="Before and after Scratch-out: a man in a black beanie, then the same photo with his eyes scratched away in white key marks" width="100%"></p>
-<p align="center"><sub>Scratch-out, before and after</sub></p>
+<p align="center"><img src="docs/images/analog-trio.jpg" alt="Three portraits, each with the eyes gone: burned through to a dark hole with a charred rim on a woman against a yellow wall, torn out to a ragged white paper edge on a man in a black beanie, and scratched out in a burst of white key marks on a woman in a striped shirt; each photo also has a few smaller burns or tears near its corners" width="100%"></p>
+<p align="center"><sub>Burn, Tear and Scratch-out. Photos by <a href="https://unsplash.com/photos/CGKYNN3uuVo">Filipp Romanovski</a>, <a href="https://unsplash.com/photos/D6t70k8F28w">Jessica Radanavong</a> and <a href="https://unsplash.com/photos/QXevDflbl8A">Štefan Štefančík</a> on Unsplash</sub></p>
 
 ## Privacy facts
 
