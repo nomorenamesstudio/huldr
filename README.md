@@ -7,18 +7,6 @@ huldr is a free, open-source photo censor that runs in your browser. It scrubs e
 
 **[Open huldr](https://huldr.nomorenames.studio/)**, no install and no account.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/before.jpg" alt="The original photo: a woman with curly hair looking past the camera"></td>
-    <td width="50%"><img src="docs/images/after.jpg" alt="The same photo after huldr: her eyes are replaced by streaks and blocks of corrupted JPEG data"></td>
-  </tr>
-  <tr>
-    <td align="center">Before</td>
-    <td align="center">After one tap on Find eyes</td>
-  </tr>
-</table>
-<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
-
 ## How to use it
 
 <p align="center"><img src="docs/demo/huldr-demo.gif" alt="Screen recording: Find eyes covers both faces of a couple, then Look switches to Analog and tries Tear, Scratch-out and Burn, zooming in, raising Burn's spread and brushing a few small burns into the corners" width="100%"></p>
@@ -57,6 +45,18 @@ Privacy and anonymity keep becoming a bigger part of everyday life, and a face i
 So huldr is a privacy tool first. Before any glitch happens, it averages the area away in coarse cells and adds noise. That destroys the detail for good. Then it scrambles and corrupts what's left, so the censor reads as “this JPEG broke here”, not “someone hid something here”. The glitch is the costume; the erase is the censor.
 
 That’s a testable claim, not a promise. The [detail-independence test](docs/ARCHITECTURE.md#privacy-invariants-and-the-tests-that-pin-them) changes pixels inside the censored area while keeping each cell’s average, and the whole exported image has to stay byte-identical. If any trace of the original detail reached the output, inside the box or smuggled outside it, the test would fail.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/before.jpg" alt="The original photo: a woman with curly hair looking past the camera"></td>
+    <td width="50%"><img src="docs/images/after.jpg" alt="The same photo after huldr: her eyes are replaced by streaks and blocks of corrupted JPEG data"></td>
+  </tr>
+  <tr>
+    <td align="center">Before</td>
+    <td align="center">After one tap on Find eyes</td>
+  </tr>
+</table>
+<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
 ## Privacy facts
 
