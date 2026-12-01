@@ -4,15 +4,9 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
-- 2026-12-01 Change: new UI icons from MingCute (Apache-2.0); the three effect icons are custom in its style.
-- 2026-12-01 Fix: on computers, the photo fills the window below the top bar; the dock, Look panel, undo/redo and zoom float over it as cards, and Fit keeps the photo clear of them.
-- 2026-12-01 Fix: the zoom controls sit on the floating cards' grid — same left inset as undo/redo, bottom-aligned with the dock.
-- 2026-12-01 Change: hold `Space` and drag to pan the photo, like graphics software; comparing with the original moved to `\` (Lightroom's before/after key).
-- 2026-12-01 Change: on computers, the Look panel starts closed when you open a photo; open it from the dock.
+## 0.2.0 (2026-12-01)
 
-## 0.2.0 (2026-11-30)
-
-Analog is here: when a glitch isn't the mood, huldr damages the print instead. Plus Undo and Redo, a real favicon, and Analog settings that stay out of the way.
+Analog is here: when a glitch isn't the mood, huldr damages the print instead. Plus Undo and Redo, new icons, and a desktop editor where the photo gets the whole window.
 
 - **Analog** in Look: a Glitch / Analog switch. Under Analog, one effect covers the whole photo and Look shows only that effect's settings.
 - **Burn** melts a charred hole through the photo, with a bubbled rim and a scorch halo; **Spread** and **Rim** set the hole and its edge.
@@ -20,11 +14,17 @@ Analog is here: when a glitch isn't the mood, huldr damages the print instead. P
 - **Scratch-out** keys the person away with frantic key-scratch hatching down to the paper; **Spread**, **Violence** and **Stroke width** set the marks.
 - **Undo and Redo** for every edit (boxes, painting, Find eyes, Look), with buttons by the photo and ⌘/Ctrl+Z.
 - A real **favicon** (ICO + 32 px PNG) so Safari and older browsers show the icon in the tab.
-- Analog holes are always the dark page colour; the Backdrop setting is gone.
+- **On computers** the photo fills the window, with the tools floating over it; Look starts closed. Hold **Space** and drag to pan; hold `\` to compare with the original (it used to be Space).
+- **New icons** from MingCute.
 
 <details>
 <summary>Development log for 0.2.0</summary>
 
+- 2026-12-01 Change: new UI icons from MingCute (Apache-2.0); the three effect icons are custom in its style.
+- 2026-12-01 Fix: on computers, the photo fills the window below the top bar; the dock, Look panel, undo/redo and zoom float over it as cards, and Fit keeps the photo clear of them.
+- 2026-12-01 Fix: the zoom controls sit on the floating cards' grid — same left inset as undo/redo, bottom-aligned with the dock.
+- 2026-12-01 Change: hold `Space` and drag to pan the photo, like graphics software; comparing with the original moved to `\` (Lightroom's before/after key).
+- 2026-12-01 Change: on computers, the Look panel starts closed when you open a photo; open it from the dock.
 - 2026-11-30 Feature: Undo and Redo for every edit (boxes, painting, Find eyes, Look), with buttons by the photo and ⌘/Ctrl+Z.
 - 2026-11-30 Change: Tear looks like a real torn print (textured surface under the hole, uneven paper core, curled emulsion edge, fibres), and Roughness now goes from a clean rip to a violent one.
 - 2026-11-30 Feature: shared shading and stroke helpers for the analog styles.
