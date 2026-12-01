@@ -5,9 +5,8 @@
 
 huldr is a free, open-source photo censor that runs in your browser. It scrubs eyes, faces and anything else that gives someone away, like tattoos or name tags, for good, then covers the spot with a corrupted-JPEG glitch instead of a black bar. EXIF and GPS data are stripped on save, nothing is uploaded, and it works offline.
 
-**[Open huldr](https://huldr.nomorenames.studio/)**, no install and no account.
-
-*huldr* (Old Norse): hidden. Also the name of a seiðr witch in the Ynglinga saga.
+<p align="center"><a href="https://huldr.nomorenames.studio/"><img src="https://img.shields.io/badge/-Open%20huldr%20%E2%86%92-eeece6?style=for-the-badge" alt="Open huldr" height="44"></a></p>
+<p align="center"><sub>No install, no account.</sub></p>
 
 <table>
   <tr>
@@ -22,6 +21,8 @@ huldr is a free, open-source photo censor that runs in your browser. It scrubs e
 <p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
 ## Why it exists
+
+> *huldr* (Old Norse): hidden. Also the name of a seiðr witch in the Ynglinga saga.
 
 Privacy and anonymity keep becoming a bigger part of everyday life, and a face in a photo gives away more than most of us think. So I wanted an aesthetic way to scrub identity out of our photos, one that still looks good when you post it. The usual tools didn’t cut it. Blur can be partly reversed. Fine pixelation keeps more detail than it looks like it does. Most glitch filters only shuffle pixels around, which leaves a jigsaw a patient person can put back together. And a black bar is honest, but it’s ugly and it shouts that something was hidden.
 
