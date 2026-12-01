@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-01 Fix: the "huldr needs to be served, not opened as a file" notice no longer flashes on the live site over a slow connection; it only shows when the page really is opened from disk.
+
 ## 0.2.0 (2026-12-01)
 
 Analog is here: when a glitch isn't the mood, huldr damages the print instead. Plus Undo and Redo, new icons, and a desktop editor where the photo gets the whole window.
