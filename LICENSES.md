@@ -10,6 +10,10 @@ Bundled third-party files keep their own licenses:
 - **Face Landmarker model** (`public/models/face_landmarker.task`, MediaPipe `face_landmarker` float16/1): Apache-2.0.
   Source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
   Model docs: https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+- **UI icons (src/ui/icons.ts)**: line icons by Richard9394 (**MingCute**), Apache-2.0; their path data is copied inline.
+  Source: https://github.com/Richard9394/MingCute
+  License: https://www.apache.org/licenses/LICENSE-2.0
+  Three icons in the same file (`glitch`, `tear`, `scratch`) are custom drawings in MingCute's style, not MingCute artwork.
 
 ## Example photos (public/examples/)
 

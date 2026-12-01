@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-01 Change: new UI icons from MingCute (Apache-2.0); the three effect icons are custom in its style.
+
 ## 0.2.0 (2026-11-30)
 
 Analog is here: when a glitch isn't the mood, huldr damages the print instead. Plus Undo and Redo, a real favicon, and Analog settings that stay out of the way.
