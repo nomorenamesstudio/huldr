@@ -33,8 +33,8 @@ That’s a testable claim, not a promise. The [detail-independence test](docs/AR
 
 ## How to use it
 
-<p align="center"><img src="docs/images/editor-desktop.jpg" alt="huldr on a computer: the photo in the middle, the tool bar at the bottom and the floating Look panel on the right" width="100%"></p>
-<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
+<p align="center"><img src="docs/demo/huldr-demo.gif" alt="Screen recording: Find eyes covers both faces of a couple, then Look switches to Analog and tries Tear, Scratch-out and Burn, zooming in, raising Burn's spread and brushing a few small burns into the corners" width="100%"></p>
+<p align="center"><sub>Photo by <a href="https://unsplash.com/photos/9ooMr_r7BlY">Blake Carpenter</a> on Unsplash</sub></p>
 
 1. **Load** a photo: tap Choose a photo, drop it in or paste it. JPEG, PNG and WebP. No photo handy? Pick one under “Try an example”.
 2. **Cover** what to hide with the tools at the bottom: **Box** (drag a rectangle), **Paint** and **Erase** (a brush with a size slider) or **Find eyes** (one tap, one box per face; choose Both eyes or Each eye, with or without eyebrows). Tap a box for **New glitch** or **Delete**.
@@ -56,9 +56,6 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
 ## Analog
 
 When a glitch isn't the mood, Analog damages the print instead. Burn melts a charred hole through the photo, Tear rips the piece out to the dark page behind, and Scratch-out keys the person away in frantic key scratches. Each has its own settings in Look, and every edit still has Undo and Redo.
-
-<p align="center"><img src="docs/demo/huldr-demo.gif" alt="Screen recording: Find eyes covers both faces of a couple, then Look switches to Analog and tries Tear, Scratch-out and Burn, zooming in, raising Burn's spread and brushing a few small burns into the corners" width="100%"></p>
-<p align="center"><sub>Find eyes, then Analog: Tear, Scratch-out and Burn. Photo by <a href="https://unsplash.com/photos/9ooMr_r7BlY">Blake Carpenter</a> on Unsplash</sub></p>
 
 <p align="center"><img src="docs/images/analog-trio.jpg" alt="Three portraits, each with the eyes gone: burned through to a dark hole with a charred rim on a woman against a yellow wall, torn out to a ragged white paper edge on a man in a black beanie, and scratched out in a burst of white key marks on a woman in a striped shirt; each photo also has a few smaller burns or tears near its corners" width="100%"></p>
 <p align="center"><sub>Burn, Tear and Scratch-out. Photos by <a href="https://unsplash.com/photos/CGKYNN3uuVo">Filipp Romanovski</a>, <a href="https://unsplash.com/photos/D6t70k8F28w">Jessica Radanavong</a> and <a href="https://unsplash.com/photos/QXevDflbl8A">Štefan Štefančík</a> on Unsplash</sub></p>
