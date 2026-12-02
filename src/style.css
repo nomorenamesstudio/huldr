@@ -332,8 +332,8 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .save-prev .meta { display: flex; flex-direction: column; font-size: 14px; color: var(--ash); }
 .save-prev .meta b { color: var(--bone); font-weight: 600; font-size: 15px; word-break: break-all; }
 
-.iab-note { margin: 4px 0 12px; padding: 10px 12px; border-radius: var(--r-s); background: var(--bone); color: var(--ink); font-size: 14px; }
-.iab-note[hidden] { display: none; }
+.iab-banner { padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: #ffd23f; color: var(--ink); font-weight: 600; font-size: 14px; text-align: center; text-wrap: pretty; }
+body.iab #app { height: calc(100dvh - var(--iab-h, 0px)); }
 
 /* Look sits under the Save dialog's scrim; on phones it's see-through so the live preview shows */
 .look-scrim { z-index: 8; background: rgba(0, 0, 0, 0.08); }

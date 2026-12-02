@@ -112,7 +112,6 @@ export function mountSave(
       <div class="seg" role="group" aria-label="Quality">
         <button type="button" data-q="smaller">Smaller</button><button type="button" data-q="high" aria-pressed="true">High</button><button type="button" data-q="best">Best</button>
       </div></div>
-    <p class="iab-note" role="alert" hidden>This in-app browser can’t save files. Tap ⋮ or ••• and choose “Open in Chrome” (or your browser), then save your photo from there.</p>
     <button type="button" class="btn primary wide go" disabled>${ICON.save}<span class="spinner" aria-hidden="true"></span><span class="go-label">Preparing…</span></button>`;
   host.append(scrim, el);
 
@@ -121,7 +120,6 @@ export function mountSave(
   const dims = el.querySelector('.dims')!;
   const go = el.querySelector<HTMLButtonElement>('.go')!;
   const goLabel = go.querySelector('.go-label')!;
-  const iabNote = el.querySelector<HTMLElement>('.iab-note')!;
   let quality: QualityName = 'high';
   let blob: Blob | null = null;
   let previewUrl: string | null = null;
@@ -147,7 +145,6 @@ export function mountSave(
         el.classList.remove('preparing');
         go.classList.remove('busy');
         goLabel.textContent = saveLabel(method);
-        iabNote.hidden = !(method !== 'share' && brokenDownloadWebview(navigator.userAgent));
         go.disabled = false;
       },
       (err: unknown) => {

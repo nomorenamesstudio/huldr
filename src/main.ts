@@ -12,7 +12,7 @@ import { ICON } from './ui/icons.ts';
 import { copyRegions, createHistory, snapshot, type Snapshot } from './ui/history.ts';
 import { isCompareKey, spaceAction, type FocusKind } from './ui/keys.ts';
 import { mountLook } from './ui/look.ts';
-import { mountSave } from './ui/save.ts';
+import { brokenDownloadWebview, mountSave } from './ui/save.ts';
 import { latestWins } from './ui/serial.ts';
 import { mountTips } from './ui/tips.ts';
 import { showToast } from './ui/toast.ts';
@@ -70,6 +70,19 @@ app.innerHTML = `
   </section>
   <div class="loading" id="loading" hidden role="status"><span class="spinner" aria-hidden="true"></span><span>Opening photo…</span></div>
   <input type="file" id="file" accept="image/*" hidden>`;
+
+// Messenger/Facebook's Android webview can't save files: say so before anyone edits a photo
+if (brokenDownloadWebview(navigator.userAgent)) {
+  const b = document.createElement('div');
+  b.className = 'iab-banner';
+  b.setAttribute('role', 'alert');
+  b.textContent = 'This in-app browser can’t save files. Tap ⋮ or ••• and choose “Open in Chrome” (or your browser) to save your photo.';
+  document.body.prepend(b);
+  document.body.classList.add('iab');
+  const fit = () => document.body.style.setProperty('--iab-h', `${b.offsetHeight}px`);
+  fit();
+  addEventListener('resize', fit);
+}
 
 const $ = (id: string) => document.getElementById(id)!;
 const empty = $('empty');
