@@ -4,7 +4,18 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.2.1 (2026-12-02)
+
+Facebook and Messenger's in-app browser on Android can't save files, so huldr now says so up front.
+
+- A yellow banner on every screen tells people in that browser to open huldr in Chrome (or their usual browser) before they spend time on a photo they couldn't save.
+
+<details>
+<summary>Development log for 0.2.1</summary>
+
+- 2026-12-02 Fix: the Facebook/Messenger Android in-app browser silently drops downloads; a yellow banner on the start and editor screens asks people to open huldr in a real browser.
 - 2026-12-01 Fix: the "huldr needs to be served, not opened as a file" notice no longer flashes on the live site over a slow connection; it only shows when the page really is opened from disk.
+</details>
 
 ## 0.2.0 (2026-12-01)
 
