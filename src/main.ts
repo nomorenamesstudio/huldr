@@ -329,12 +329,32 @@ function renderBusy(on: boolean): void {
   if (on) {
     busyTimer = setTimeout(() => {
       stage.classList.add('rendering');
-      view.pulse(state.regions);
+      view.pulse(allChanged ? state.regions : state.regions.filter((r) => changedIds.has(r.id)));
     }, 150);
   } else {
     stage.classList.remove('rendering');
     view.clearPulse();
   }
+}
+
+// which boxes/strokes changed since the last finished render: only those pulse while it runs
+const lastSig = new Map<number, string>();
+let lastSettingsSig = '';
+let changedIds = new Set<number>();
+let allChanged = false;
+function trackChanges(): void {
+  const settingsSig = JSON.stringify(state.settings);
+  if (settingsSig !== lastSettingsSig) allChanged = true; // a Look change re-renders every box
+  lastSettingsSig = settingsSig;
+  const seen = new Set<number>();
+  for (const r of state.regions) {
+    seen.add(r.id);
+    const geom = r.kind === 'rect' ? [r.x, r.y, r.w, r.h] : [r.cols, r.rows, r.blocks.reduce((h, v, i) => (h + (v ? i + 1 : 0)) | 0, 0)];
+    const sig = JSON.stringify([r.kind, geom, r.analog, r.seed]);
+    if (lastSig.get(r.id) !== sig) changedIds.add(r.id);
+    lastSig.set(r.id, sig);
+  }
+  for (const id of [...lastSig.keys()]) if (!seen.has(id)) lastSig.delete(id);
 }
 
 let renderInFlight = false; // the worker renders one job at a time and can't drop queued ones, so don't stack them behind a slow render
@@ -349,6 +369,7 @@ function postRender(force = false): void {
   job++;
   lastRenderJob = job;
   renderBusy(true);
+  trackChanges();
   postedTechnique.set(job, state.settings.technique);
   worker.postMessage({ type: 'render', job, regions: state.regions, settings: state.settings });
 }
@@ -382,6 +403,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   } else if (m.type === 'rendered') {
     if (m.job !== lastRenderJob) return; // a newer render is already posted
     renderInFlight = false;
+    changedIds = new Set();
+    allChanged = false;
     renderBusy(false);
     // remember what this render paints BEFORE painting, so a paint that throws half-way is still undone next time;
     // a Glitch <-> Analog switch repaints from scratch so no crop of the other technique can linger
@@ -481,6 +504,8 @@ async function openFile(file: File, seq: number): Promise<void> {
   lastRenderJob = job; // drop any in-flight render of the previous photo
   renderInFlight = false;
   renderAgain = false;
+  lastSig.clear();
+  changedIds = new Set();
   empty.hidden = true;
   editor.hidden = false;
   view.setImage(bitmap, W, H);
