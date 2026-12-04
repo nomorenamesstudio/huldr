@@ -27,4 +27,13 @@ describe('mergeTouching', () => {
     expect(out).toEqual([a, far]);
     expect(mergeTouching([rect(1, 0, 0, 64, 64, 'burn'), rect(2, 32, 32, 64, 64, 'tear')], W, H)).toHaveLength(2);
   });
+  it('joins Tear/Scratch boxes whose holes would run into each other, filling the gap', () => {
+    const a = rect(1, 0, 0, 64, 64), b = rect(2, 80, 0, 64, 64); // one block (16 px) apart
+    const out = mergeTouching([a, b], W, H);
+    expect(out).toHaveLength(1);
+    const m = hidePixels(out[0]!, W, H);
+    expect(m[32 * W + 72]).toBe(1); // inside the gap
+    expect(mergeTouching([a, rect(2, 200, 0, 64, 64)], W, H)).toHaveLength(2); // far apart
+    expect(mergeTouching([{ ...a, analog: 'burn' }, { ...b, analog: 'burn' }], W, H)).toHaveLength(2); // Burn blends by itself
+  });
 });
