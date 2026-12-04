@@ -14,6 +14,7 @@ import { isCompareKey, spaceAction, type FocusKind } from './ui/keys.ts';
 import { mountLook } from './ui/look.ts';
 import { brokenDownloadWebview, mountSave } from './ui/save.ts';
 import { latestWins } from './ui/serial.ts';
+import { dlog, debugOn } from './ui/debuglog.ts';
 import { mountTips } from './ui/tips.ts';
 import { showToast } from './ui/toast.ts';
 import { mountTools } from './ui/tools.ts';
@@ -357,6 +358,15 @@ function trackChanges(): void {
   for (const id of [...lastSig.keys()]) if (!seen.has(id)) lastSig.delete(id);
 }
 
+const postedAt = new Map<number, number>();
+function watchdog(j: number): void {
+  const t = performance.now();
+  const tick = setInterval(() => {
+    if (j !== lastRenderJob || !renderInFlight) return clearInterval(tick);
+    dlog(`...job ${j} still running after ${Math.round((performance.now() - t) / 1000)}s`);
+  }, 4000);
+}
+
 let renderInFlight = false; // the worker renders one job at a time and can't drop queued ones, so don't stack them behind a slow render
 let renderAgain = false;
 function postRender(force = false): void {
@@ -370,6 +380,11 @@ function postRender(force = false): void {
   lastRenderJob = job;
   renderBusy(true);
   trackChanges();
+  if (debugOn) {
+    dlog(`POST job ${job} ${state.settings.technique} ${state.W}x${state.H} regions: ${state.regions.map((r) => (r.kind === 'rect' ? `#${r.id} rect ${r.x},${r.y} ${r.w}x${r.h} ${r.analog}` : `#${r.id} brush ${r.blocks.reduce((n, v) => n + (v ? 1 : 0), 0)}blk ${r.analog}`)).join(' | ')}`);
+    postedAt.set(job, performance.now());
+    watchdog(job);
+  }
   postedTechnique.set(job, state.settings.technique);
   worker.postMessage({ type: 'render', job, regions: state.regions, settings: state.settings });
 }
@@ -401,7 +416,10 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     pendingLoad?.resolve(m);
     pendingLoad = null;
   } else if (m.type === 'rendered') {
-    if (m.job !== lastRenderJob) return; // a newer render is already posted
+    if (m.job !== lastRenderJob) {
+      dlog(`dropped stale job ${m.job} (latest ${lastRenderJob})`);
+      return; // a newer render is already posted
+    }
     renderInFlight = false;
     changedIds = new Set();
     allChanged = false;
@@ -414,12 +432,18 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     for (const j of postedTechnique.keys()) if (j <= m.job) postedTechnique.delete(j); // older jobs were superseded and never painted
     if (technique !== paintedTechnique) view.restoreAll();
     paintedTechnique = technique;
-    view.patch(m.crops, before);
+    dlog(`DONE job ${m.job} in ${Math.round(performance.now() - (postedAt.get(m.job) ?? 0))}ms, ${m.crops.length} crops ${m.crops.map((c) => `${c.rect.x1 - c.rect.x0}x${c.rect.y1 - c.rect.y0}`).join(',')}`);
+    try {
+      view.patch(m.crops, before);
+    } catch (err) {
+      dlog(`PAINT FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    }
     if (renderAgain) postRender();
   } else if (m.type === 'exported') {
     if (pendingExport?.job === m.job) pendingExport.resolve(m.jpeg);
     pendingExport = null;
   } else if (m.type === 'error') {
+    dlog(`ERROR job ${m.job}: ${m.message}`);
     if (m.job === lastRenderJob) {
       renderBusy(false); // a failed render must not leave the spinner on
       renderInFlight = false;
@@ -435,9 +459,13 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   }
 };
 worker.onerror = (e) => {
+  dlog(`WORKER ERROR: ${e.message}`);
   renderInFlight = false;
   showToast(`Worker error: ${e.message}`);
 };
+
+window.addEventListener('error', (e) => dlog(`ERROR: ${e.message}`));
+window.addEventListener('unhandledrejection', (e) => dlog(`REJECTED: ${String(e.reason)}`));
 
 /* ---------- loading ---------- */
 
