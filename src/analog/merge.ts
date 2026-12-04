@@ -92,3 +92,45 @@ export function mergeTouching(regions: Region[], W: number, H: number): Region[]
   }
   return out;
 }
+
+/**
+ * A painted Burn region with several separate patches costs one photo-sized canvas pass per patch
+ * (minutes on a phone). Split it into one region per 8-connected patch, each with its own small
+ * canvas. A patch's seed comes from its first block, so painting elsewhere doesn't re-roll it.
+ * shortcut: neighbouring patches' halos no longer share one burn, so close ones may overlap a little.
+ */
+export function splitBurnPatches(regions: Region[], baseSeed: (r: Region) => number, mixSeed: (seed: number, k: number) => number): Region[] {
+  const out: Region[] = [];
+  for (const r of regions) {
+    if (r.kind !== 'brush' || effectOf(r) !== 'burn') {
+      out.push(r);
+      continue;
+    }
+    const { cols, rows, blocks } = r;
+    const seen = new Uint8Array(cols * rows);
+    const parts: BrushRegion[] = [];
+    for (let s = 0; s < blocks.length; s++) {
+      if (blocks[s] === 0 || seen[s] === 1) continue;
+      const m = new Uint8Array(cols * rows);
+      const stack = [s];
+      seen[s] = 1;
+      while (stack.length > 0) {
+        const k = stack.pop()!;
+        m[k] = 1;
+        const i = k % cols, j = (k - i) / cols;
+        for (let dj = Math.max(0, j - 1); dj <= Math.min(rows - 1, j + 1); dj++)
+          for (let di = Math.max(0, i - 1); di <= Math.min(cols - 1, i + 1); di++) {
+            const nk = dj * cols + di;
+            if (blocks[nk] !== 0 && seen[nk] === 0) {
+              seen[nk] = 1;
+              stack.push(nk);
+            }
+          }
+      }
+      parts.push({ id: r.id, kind: 'brush', blocks: m, cols, rows, analog: 'burn', seed: mixSeed(baseSeed(r), s) });
+    }
+    if (parts.length <= 1) out.push(r);
+    else out.push(...parts);
+  }
+  return out;
+}

@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-04 Fix: painting many separate strokes with Burn no longer takes minutes; each separate patch burns in its own small canvas (900 blocks in 100 patches: 48 s to 2 s).
+
 - 2026-12-04 Fix: switching between Glitch and Analog repaints the photo from scratch, and a paint that fails half-way is cleaned up on the next render, so no crop of the other technique can linger on screen.
 
 - 2026-12-04 Feature: while a render takes more than a moment, the boxes and painted strokes being rendered pulse, so a slow Tear or Scratch visibly acknowledges the edit.

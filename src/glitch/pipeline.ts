@@ -11,7 +11,7 @@ import { boxDownscale, nearestUpscale } from './resample.ts';
 import { scramble } from './scramble.ts';
 import { shapeMask, shapeOf, shapeRect } from './shape.ts';
 import { applyAnalog, sanitizeAnalog } from '../analog/apply.ts';
-import { mergeTouching } from '../analog/merge.ts';
+import { mergeTouching, splitBurnPatches } from '../analog/merge.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
@@ -111,7 +111,10 @@ export function renderAll(source: Img, regions: Region[], s: Settings): { image:
   const dirty: Rect[] = [];
   // trust boundary: analog settings arrive over the worker protocol; sanitize once for every region
   const settings: Settings = s.technique === 'analog' ? { ...s, analog: sanitizeAnalog(s.analog) } : s;
-  const todo = settings.technique === 'analog' ? mergeTouching(regions, source.width, source.height) : regions;
+  const todo =
+    settings.technique === 'analog'
+      ? splitBurnPatches(mergeTouching(regions, source.width, source.height), (r) => r.seed ?? hashSeed(settings.seed, r.id), hashSeed)
+      : regions;
   for (const region of [...todo].sort((a, b) => a.id - b.id)) {
     const rect = settings.technique === 'analog' ? applyAnalog(image, region, settings) : applyRegion(image, region, settings);
     if (rect !== null) dirty.push(rect);

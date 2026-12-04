@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeTouching } from '../src/analog/merge.ts';
+import { mergeTouching, splitBurnPatches } from '../src/analog/merge.ts';
 import { hidePixels } from '../src/analog/patches.ts';
 import type { RectRegion } from '../src/types.ts';
 
@@ -34,5 +34,18 @@ describe('mergeTouching', () => {
     expect(hidePixels(out[0]!, W, H)[32 * W + 80]).toBe(1); // inside the gap
     expect(mergeTouching([a, rect(3, 250, 0, 64, 64)], W, H)).toHaveLength(2); // far apart
     expect(mergeTouching([{ ...a, analog: 'burn' }, { ...b, analog: 'burn' }], W, H)).toHaveLength(2); // Burn blends by itself
+  });
+
+  it('splits a painted Burn region into one region per separate patch, covering the same blocks', () => {
+    const cols = 20, rows = 20, blocks = new Uint8Array(cols * rows);
+    for (const k of [0, 1, 2, 21, 300, 301, 321, 399]) blocks[k] = 1; // three patches: (0,1,2,21), (300,301,321), 399
+    const r = { id: 7, kind: 'brush' as const, blocks, cols, rows, analog: 'burn' as const };
+    const out = splitBurnPatches([r], () => 5, (s, k) => s + k);
+    expect(out).toHaveLength(3);
+    const union = new Uint8Array(cols * rows);
+    for (const o of out) for (let k = 0; k < union.length; k++) if ((o as typeof r).blocks[k]) union[k] = 1;
+    expect(union).toEqual(blocks);
+    expect(new Set(out.map((o) => o.seed)).size).toBe(3); // each patch has its own seed
+    expect(splitBurnPatches([{ ...r, analog: 'tear' }], () => 5, (s, k) => s + k)).toHaveLength(1); // only Burn splits
   });
 });
