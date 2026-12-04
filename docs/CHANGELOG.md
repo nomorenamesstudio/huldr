@@ -4,7 +4,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
-- 2026-12-04 Fix: Analog boxes with the same effect that touch or overlap now merge into one hole (Tear and Scratch-out used to draw each box on top of the other). Tear and Scratch-out boxes that sit close enough for their holes to run into each other, like Find eyes' two eyes, join too.
+- 2026-12-04 Fix: Analog boxes with the same effect that touch or overlap now merge into one hole (Tear and Scratch-out used to draw each box on top of the other). Boxes whose drawn holes really run into each other (measured from the render, like Find eyes' two eyes) join too.
 
 ## 0.2.1 (2026-12-02)
 
