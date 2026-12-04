@@ -1,5 +1,7 @@
 import type { Rect } from '../img.ts';
 import type { Crop } from '../protocol.ts';
+import { coreOf } from '../glitch/geometry.ts';
+import { MCU, type Region } from '../types.ts';
 
 /**
  * Display canvas size cap. Phones get 6 MP: two canvases of a 12 MP photo are ~100 MB,
@@ -112,6 +114,35 @@ export class View {
     }
     this.host.classList.remove('comparing');
     this.fit();
+  }
+
+  /** Pulse the areas being rendered, so a slow render visibly acknowledges the edit. Boxes pulse as boxes, painted strokes block by block. */
+  pulse(regions: Region[]): void {
+    this.clearPulse();
+    for (const r of regions) {
+      const c = coreOf(r, this.W, this.H, MCU);
+      if (c === null) continue;
+      const w = c.core.x1 - c.core.x0, h = c.core.y1 - c.core.y0;
+      let el: HTMLElement;
+      if (c.hide === null) el = document.createElement('div');
+      else {
+        const cols = Math.ceil(w / c.b), rows = Math.ceil(h / c.b);
+        const cv = document.createElement('canvas');
+        cv.width = cols;
+        cv.height = rows;
+        const g = cv.getContext('2d')!;
+        g.fillStyle = '#2fe0ff';
+        for (let k = 0; k < c.hide.length; k++) if (c.hide[k] !== 0) g.fillRect(k % cols, Math.floor(k / cols), 1, 1);
+        el = cv;
+      }
+      el.className = 'pulse';
+      el.style.cssText = `left:${c.core.x0 * this.sc}px;top:${c.core.y0 * this.sc}px;width:${w * this.sc}px;height:${h * this.sc}px`;
+      this.wrap.append(el);
+    }
+  }
+
+  clearPulse(): void {
+    this.wrap.querySelectorAll('.pulse').forEach((e) => e.remove());
   }
 
   /** Undo the previous dirty rects from the pristine bitmap, then draw the fresh crops (scaled). */

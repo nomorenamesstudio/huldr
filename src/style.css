@@ -169,6 +169,11 @@ input[type='range'] { width: 100%; accent-color: var(--bone); display: block; he
   animation: spin 0.8s linear infinite; transition: opacity 0.2s;
 }
 .stage.rendering::after { opacity: 0.85; }
+.pulse { position: absolute; pointer-events: none; box-sizing: border-box; animation: pulse 0.8s ease-in-out infinite alternate; }
+canvas.pulse { image-rendering: pixelated; opacity: 0.6; }
+div.pulse { background: rgba(47, 224, 255, 0.3); border: 2px solid var(--cy); }
+@keyframes pulse { from { opacity: 0.15; } to { opacity: 0.8; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; opacity: 0.5; } }
 
 /* example thumbnails on the start screen */
 .examples { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--rule); }

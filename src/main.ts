@@ -321,11 +321,18 @@ let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error)
 let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
 let busyTimer: ReturnType<typeof setTimeout> | undefined;
-/** a small spinner under the undo buttons, only for renders slower than 0.3 s */
+/** a small spinner under the undo buttons and a pulse on the boxes/strokes being rendered, only for renders slower than 0.15 s */
 function renderBusy(on: boolean): void {
   clearTimeout(busyTimer);
-  if (on) busyTimer = setTimeout(() => stage.classList.add('rendering'), 300);
-  else stage.classList.remove('rendering');
+  if (on) {
+    busyTimer = setTimeout(() => {
+      stage.classList.add('rendering');
+      view.pulse(state.regions);
+    }, 150);
+  } else {
+    stage.classList.remove('rendering');
+    view.clearPulse();
+  }
 }
 
 let renderInFlight = false; // the worker renders one job at a time and can't drop queued ones, so don't stack them behind a slow render

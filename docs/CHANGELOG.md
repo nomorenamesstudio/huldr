@@ -4,6 +4,9 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-04 Feature: while a render takes more than a moment, the boxes and painted strokes being rendered pulse, so a slow Tear or Scratch visibly acknowledges the edit.
+- 2026-12-04 Fix: only one render runs at a time, so painting a big area no longer queues several slow renders behind each other.
+
 - 2026-12-04 Fix: Analog boxes with the same effect that touch or overlap now merge into one hole (Tear and Scratch-out used to draw each box on top of the other). Boxes whose drawn holes really run into each other (measured from the render, like Find eyes' two eyes) join too.
 
 ## 0.2.1 (2026-12-02)
