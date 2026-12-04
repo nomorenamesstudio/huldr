@@ -317,6 +317,8 @@ let job = 0;
 let lastRenderJob = 0;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let dirty: Rect[] = [];
+const postedTechnique = new Map<number, Settings['technique']>(); // job -> technique it renders with
+let paintedTechnique: Settings['technique'];
 let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error): void } | null = null;
 let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
@@ -347,6 +349,7 @@ function postRender(force = false): void {
   job++;
   lastRenderJob = job;
   renderBusy(true);
+  postedTechnique.set(job, state.settings.technique);
   worker.postMessage({ type: 'render', job, regions: state.regions, settings: state.settings });
 }
 
@@ -380,8 +383,15 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     if (m.job !== lastRenderJob) return; // a newer render is already posted
     renderInFlight = false;
     renderBusy(false);
-    view.patch(m.crops, dirty);
+    // remember what this render paints BEFORE painting, so a paint that throws half-way is still undone next time;
+    // a Glitch <-> Analog switch repaints from scratch so no crop of the other technique can linger
+    const before = dirty;
     dirty = m.crops.map((c) => c.rect);
+    const technique = postedTechnique.get(m.job);
+    for (const j of postedTechnique.keys()) if (j <= m.job) postedTechnique.delete(j); // older jobs were superseded and never painted
+    if (technique !== paintedTechnique) view.restoreAll();
+    paintedTechnique = technique;
+    view.patch(m.crops, before);
     if (renderAgain) postRender();
   } else if (m.type === 'exported') {
     if (pendingExport?.job === m.job) pendingExport.resolve(m.jpeg);

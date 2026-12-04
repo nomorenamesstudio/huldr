@@ -145,6 +145,11 @@ export class View {
     this.wrap.querySelectorAll('.pulse').forEach((e) => e.remove());
   }
 
+  /** Repaint the whole display from the pristine bitmap (drops every earlier crop). */
+  restoreAll(): void {
+    if (this.bitmap) this.ctx.drawImage(this.bitmap, 0, 0, this.dw, this.dh);
+  }
+
   /** Undo the previous dirty rects from the pristine bitmap, then draw the fresh crops (scaled). */
   patch(crops: Crop[], previousDirty: Rect[]): void {
     if (!this.bitmap) return;
@@ -164,6 +169,7 @@ export class View {
     for (const c of crops) {
       const cw = c.image.width;
       const ch = c.image.height;
+      if (cw === 0 || ch === 0) continue; // ImageData throws on an empty crop, which would leave the rest unpainted
       if (this.tmp.width !== cw || this.tmp.height !== ch) {
         this.tmp.width = cw;
         this.tmp.height = ch;

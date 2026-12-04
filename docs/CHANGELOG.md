@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-04 Fix: switching between Glitch and Analog repaints the photo from scratch, and a paint that fails half-way is cleaned up on the next render, so no crop of the other technique can linger on screen.
+
 - 2026-12-04 Feature: while a render takes more than a moment, the boxes and painted strokes being rendered pulse, so a slow Tear or Scratch visibly acknowledges the edit.
 - 2026-12-04 Fix: only one render runs at a time, so painting a big area no longer queues several slow renders behind each other.
 
