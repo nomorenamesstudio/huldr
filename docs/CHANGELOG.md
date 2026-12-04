@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-04 Fix: Tear on a long painted stroke no longer works on a photo-sized canvas; its margin is capped at 160 px (edges still reach the border), so big strokes render faster.
+
 - 2026-12-04 Fix: a Tear near (or touching) an image edge now opens as a wedge that widens toward the edge and follows the painted shape, instead of a box-shaped cut.
 
 - 2026-12-04 Fix: painting many separate strokes with Burn no longer takes minutes; each separate patch burns in its own small canvas (900 blocks in 100 patches: 48 s to 2 s).

@@ -68,7 +68,7 @@ const BAND_MAX = 35; // and at 1: a wide, very uneven one, px
 const SPLIT_MAX = 10; // the second peel layer reaches this much further, px
 const CRACK_DARK = 0.2; // faint dark seam beside a crack: the wall away from the light
 /** patch bbox within this share of the image short side of an edge → edge-to-edge. */
-const NEAR_EDGE = 0.15;
+export const NEAR_EDGE = 0.15;
 
 const TOOTH = 1.6; // fine irregular tooth along the edge, px, never long spikes
 /** Douglas–Peucker tolerance on the outline, px: 6 at tearRough 0, +8 at 1. */

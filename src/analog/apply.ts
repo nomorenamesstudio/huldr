@@ -8,7 +8,7 @@ import { padOf } from './pad.ts';
 import { feather, soften } from './blur.ts';
 import { burn } from './burn.ts';
 import { scratch } from './scratch.ts';
-import { tear } from './tear.ts';
+import { NEAR_EDGE, tear } from './tear.ts';
 
 /** Trust boundary: analog settings arrive over the worker protocol. Numbers clamped to [0,1], NaN/missing -> default. */
 export function sanitizeAnalog(a: unknown): AnalogSettings {
@@ -38,7 +38,20 @@ export function effectOf(r: Region): AnalogEffect {
  *  shapeOf indexes blocks from (core.x0 - canvas.x0), which must land on
  *  whole blocks (spec §5.9 grid rule). */
 export function canvasOfAnalog(c: Core, W: number, H: number, effect: AnalogEffect, padOverride?: number): Rect {
-  const pad = padOverride ?? padOf(c, effect);
+  let pad = padOverride ?? padOf(c, effect);
+  if (effect === 'tear') {
+    // Tear paints at most a few dozen px past its paint (peel band, lift, cracks, shadow), so a long stroke
+    // doesn't need 0.6 x its length of margin: that made the canvas (and the render) photo-sized.
+    pad = Math.min(pad, TEAR_PAD_MAX);
+    // a patch near an image edge is torn off that edge, which needs the canvas to reach it
+    const near = NEAR_EDGE * Math.min(W, H);
+    return {
+      x0: c.core.x0 <= near ? 0 : Math.max(0, c.core.x0 - pad),
+      y0: c.core.y0 <= near ? 0 : Math.max(0, c.core.y0 - pad),
+      x1: W - c.core.x1 <= near ? W : Math.min(W, c.core.x1 + pad),
+      y1: H - c.core.y1 <= near ? H : Math.min(H, c.core.y1 + pad),
+    };
+  }
   return {
     x0: Math.max(0, c.core.x0 - pad),
     y0: Math.max(0, c.core.y0 - pad),
@@ -46,6 +59,8 @@ export function canvasOfAnalog(c: Core, W: number, H: number, effect: AnalogEffe
     y1: Math.min(H, c.core.y1 + pad),
   };
 }
+
+const TEAR_PAD_MAX = 160; // px, a multiple of the 16 px block grid
 
 /**
  * Apply one analog region to `out` in place and return the canvas rect it
