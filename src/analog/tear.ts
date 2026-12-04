@@ -80,8 +80,6 @@ const BOW_SPAN = 3;
 /** medium raggedness on top of the runs, px. */
 const JAG_BASE = 1.4;
 const JAG_SPAN = 3;
-/** how far a near-edge patch's outline is grown to run off the image border, px. */
-const EDGE_GROW = 28;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -162,16 +160,51 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
   const seed = roundMask(sMask, cw, ch, 8);
   const imgL = canvas.x0 === 0, imgR = canvas.x1 === W, imgT = canvas.y0 === 0, imgB = canvas.y1 === H;
   const nearPx = NEAR_EDGE * Math.min(W, H);
-  // a patch near an image border is torn off that border: grow the seed across
   const gx0 = info.pleft; // patch bbox is already canvas-local, and an image border
   const gy0 = info.ptop; // sits at local 0 on that side
   const gx1 = info.pright;
   const gy1 = info.pbottom;
-  const reach = Math.round(EDGE_GROW);
-  if (imgL && gx0 <= nearPx) for (let y = Math.max(0, gy0 - reach); y < Math.min(ch, gy1 + reach); y++) for (let x = 0; x < gx0; x++) seed[y * cw + x] = 1;
-  if (imgR && cw - gx1 <= nearPx) for (let y = Math.max(0, gy0 - reach); y < Math.min(ch, gy1 + reach); y++) for (let x = gx1; x < cw; x++) seed[y * cw + x] = 1;
-  if (imgT && gy0 <= nearPx) for (let y = 0; y < gy0; y++) for (let x = Math.max(0, gx0 - reach); x < Math.min(cw, gx1 + reach); x++) seed[y * cw + x] = 1;
-  if (imgB && ch - gy1 <= nearPx) for (let y = gy1; y < ch; y++) for (let x = Math.max(0, gx0 - reach); x < Math.min(cw, gx1 + reach); x++) seed[y * cw + x] = 1;
+  // a patch near an image border is torn off that border: grow the seed toward it as a wedge. It starts
+  // as wide as the painted shape is along the border-side 16 px and widens toward the border, so a
+  // brush line tears off like a ripped corner, not like a box dropped onto the edge
+  const WEDGE = 0.6; // each side widens by this share of the wedge length
+  const BAND = 16;
+  const FLARE = 40; // a patch that already touches the border flares out over this many px
+  const near = { l: imgL && gx0 <= nearPx, r: imgR && cw - gx1 <= nearPx, t: imgT && gy0 <= nearPx, b: imgB && ch - gy1 <= nearPx };
+  if (near.l || near.r || near.t || near.b) {
+    // the painted shape's extent along each border, over its nearest BAND px
+    const ext = { l: [ch, 0], r: [ch, 0], t: [cw, 0], b: [cw, 0] } as Record<string, [number, number]>;
+    for (const idx of info.pixels) {
+      const x = idx % cw;
+      const y = (idx - x) / cw;
+      if (x < gx0 + BAND) { ext.l![0] = Math.min(ext.l![0], y); ext.l![1] = Math.max(ext.l![1], y); }
+      if (x >= gx1 - BAND) { ext.r![0] = Math.min(ext.r![0], y); ext.r![1] = Math.max(ext.r![1], y); }
+      if (y < gy0 + BAND) { ext.t![0] = Math.min(ext.t![0], x); ext.t![1] = Math.max(ext.t![1], x); }
+      if (y >= gy1 - BAND) { ext.b![0] = Math.min(ext.b![0], x); ext.b![1] = Math.max(ext.b![1], x); }
+    }
+    const fill = (x: number, y: number): void => {
+      if (x >= 0 && y >= 0 && x < cw && y < ch) seed[y * cw + x] = 1;
+    };
+    // wedge toward one border: `gap` px from the patch to the border (0 = touching, then it flares over FLARE px),
+    // `t` = depth from the border, widest right at the border
+    const wedge = (side: 'l' | 'r' | 't' | 'b', gap: number): void => {
+      const len = gap > 0 ? gap : FLARE;
+      const [lo, hi] = ext[side]!;
+      for (let t = 0; t < len; t++) {
+        const e = WEDGE * len * (1 - t / len);
+        for (let u = Math.floor(lo - e); u <= Math.ceil(hi + e); u++) {
+          if (side === 't') fill(u, t);
+          else if (side === 'b') fill(u, ch - 1 - t);
+          else if (side === 'l') fill(t, u);
+          else fill(cw - 1 - t, u);
+        }
+      }
+    };
+    if (near.t) wedge('t', gy0);
+    if (near.b) wedge('b', ch - gy1);
+    if (near.l) wedge('l', gx0);
+    if (near.r) wedge('r', cw - gx1);
+  }
 
   // thickness: twice the deepest inside distance — a stroke's width, a blob's widest span
   const outside = new Uint8Array(cw * ch);
