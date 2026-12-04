@@ -330,7 +330,7 @@ function renderBusy(on: boolean): void {
   if (on) {
     busyTimer = setTimeout(() => {
       stage.classList.add('rendering');
-      view.pulse(allChanged ? state.regions : state.regions.filter((r) => changedIds.has(r.id)));
+      view.pulse((allChanged ? state.regions : state.regions.filter((r) => changedIds.has(r.id))).map((region) => ({ region, blocks: allChanged || wholeIds.has(region.id) ? undefined : changedBlocks.get(region.id) })));
     }, 150);
   } else {
     stage.classList.remove('rendering');
@@ -342,6 +342,9 @@ function renderBusy(on: boolean): void {
 const lastSig = new Map<number, string>();
 let lastSettingsSig = '';
 let changedIds = new Set<number>();
+const lastBlocks = new Map<number, Uint8Array>(); // painted blocks at the last post
+let changedBlocks = new Map<number, Uint8Array>(); // blocks painted or erased since the last finished render
+let wholeIds = new Set<number>(); // regions that pulse in full
 let allChanged = false;
 function trackChanges(): void {
   const settingsSig = JSON.stringify(state.settings);
@@ -350,12 +353,32 @@ function trackChanges(): void {
   const seen = new Set<number>();
   for (const r of state.regions) {
     seen.add(r.id);
-    const geom = r.kind === 'rect' ? [r.x, r.y, r.w, r.h] : [r.cols, r.rows, r.blocks.reduce((h, v, i) => (h + (v ? i + 1 : 0)) | 0, 0)];
-    const sig = JSON.stringify([r.kind, geom, r.analog, r.seed]);
-    if (lastSig.get(r.id) !== sig) changedIds.add(r.id);
+    // a brush's painted blocks are tracked on their own, so only the new strokes pulse, not the whole brush
+    const sig = JSON.stringify(r.kind === 'rect' ? [r.kind, r.x, r.y, r.w, r.h, r.analog, r.seed] : [r.kind, r.cols, r.rows, r.analog, r.seed]);
+    const prev = lastBlocks.get(r.id);
+    if (lastSig.get(r.id) !== sig || (r.kind === 'brush' && prev?.length !== r.blocks.length)) {
+      changedIds.add(r.id);
+      changedBlocks.delete(r.id); // restyled or new: the whole region pulses
+      wholeIds.add(r.id);
+    } else if (r.kind === 'brush' && prev) {
+      let any = false;
+      const acc = changedBlocks.get(r.id) ?? new Uint8Array(r.blocks.length);
+      for (let k = 0; k < r.blocks.length; k++) if ((r.blocks[k] !== 0) !== (prev[k] !== 0)) {
+          acc[k] = 1;
+          any = true;
+        }
+      if (any) {
+        changedIds.add(r.id);
+        changedBlocks.set(r.id, acc);
+      }
+    }
     lastSig.set(r.id, sig);
+    if (r.kind === 'brush') lastBlocks.set(r.id, r.blocks.slice());
   }
-  for (const id of [...lastSig.keys()]) if (!seen.has(id)) lastSig.delete(id);
+  for (const id of [...lastSig.keys()]) if (!seen.has(id)) {
+    lastSig.delete(id);
+    lastBlocks.delete(id);
+  }
 }
 
 const postedAt = new Map<number, number>();
@@ -422,6 +445,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     }
     renderInFlight = false;
     changedIds = new Set();
+    changedBlocks = new Map();
+    wholeIds = new Set();
     allChanged = false;
     renderBusy(false);
     // remember what this render paints BEFORE painting, so a paint that throws half-way is still undone next time;
@@ -533,6 +558,9 @@ async function openFile(file: File, seq: number): Promise<void> {
   renderInFlight = false;
   renderAgain = false;
   lastSig.clear();
+  lastBlocks.clear();
+  changedBlocks = new Map();
+  wholeIds = new Set();
   changedIds = new Set();
   empty.hidden = true;
   editor.hidden = false;

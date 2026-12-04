@@ -116,27 +116,41 @@ export class View {
     this.fit();
   }
 
-  /** Pulse the areas being rendered, so a slow render visibly acknowledges the edit. Boxes pulse as boxes, painted strokes block by block. */
-  pulse(regions: Region[]): void {
+  /** Pulse the areas being rendered, so a slow render visibly acknowledges the edit. Boxes pulse as boxes, painted strokes block by block;
+   *  `blocks` (one byte per 16 px image block) limits a brush to just the blocks that changed. */
+  pulse(items: { region: Region; blocks?: Uint8Array }[]): void {
     this.clearPulse();
-    for (const r of regions) {
+    for (const { region: r, blocks } of items) {
       const c = coreOf(r, this.W, this.H, MCU);
       if (c === null) continue;
-      const w = c.core.x1 - c.core.x0, h = c.core.y1 - c.core.y0;
       let el: HTMLElement;
+      let x0 = c.core.x0, y0 = c.core.y0, w = c.core.x1 - c.core.x0, h = c.core.y1 - c.core.y0;
       if (c.hide === null) el = document.createElement('div');
       else {
-        const cols = Math.ceil(w / c.b), rows = Math.ceil(h / c.b);
+        const cols = r.kind === 'brush' ? r.cols : 0;
+        // the blocks to show: just the changed ones, else the whole brush
+        const mine = blocks ?? (r.kind === 'brush' ? r.blocks : new Uint8Array(0));
+        let bx0 = Infinity, by0 = Infinity, bx1 = -1, by1 = -1;
+        for (let k = 0; k < mine.length; k++) {
+          if (mine[k] === 0) continue;
+          const i = k % cols, j = (k - i) / cols;
+          bx0 = Math.min(bx0, i); bx1 = Math.max(bx1, i); by0 = Math.min(by0, j); by1 = Math.max(by1, j);
+        }
+        if (bx1 < 0) continue;
         const cv = document.createElement('canvas');
-        cv.width = cols;
-        cv.height = rows;
+        cv.width = bx1 - bx0 + 1;
+        cv.height = by1 - by0 + 1;
         const g = cv.getContext('2d')!;
         g.fillStyle = '#2fe0ff';
-        for (let k = 0; k < c.hide.length; k++) if (c.hide[k] !== 0) g.fillRect(k % cols, Math.floor(k / cols), 1, 1);
+        for (let k = 0; k < mine.length; k++) if (mine[k] !== 0) g.fillRect((k % cols) - bx0, Math.floor(k / cols) - by0, 1, 1);
         el = cv;
+        x0 = bx0 * MCU;
+        y0 = by0 * MCU;
+        w = Math.min(this.W - x0, (bx1 - bx0 + 1) * MCU);
+        h = Math.min(this.H - y0, (by1 - by0 + 1) * MCU);
       }
       el.className = 'pulse';
-      el.style.cssText = `left:${c.core.x0 * this.sc}px;top:${c.core.y0 * this.sc}px;width:${w * this.sc}px;height:${h * this.sc}px`;
+      el.style.cssText = `left:${x0 * this.sc}px;top:${y0 * this.sc}px;width:${w * this.sc}px;height:${h * this.sc}px`;
       this.wrap.append(el);
     }
   }
