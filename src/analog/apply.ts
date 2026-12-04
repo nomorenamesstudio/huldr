@@ -37,8 +37,8 @@ export function effectOf(r: Region): AnalogEffect {
  *  the core's long side, clamped to the image. Rounded up to the block grid —
  *  shapeOf indexes blocks from (core.x0 - canvas.x0), which must land on
  *  whole blocks (spec §5.9 grid rule). */
-export function canvasOfAnalog(c: Core, W: number, H: number, effect: AnalogEffect): Rect {
-  const pad = padOf(c, effect);
+export function canvasOfAnalog(c: Core, W: number, H: number, effect: AnalogEffect, padOverride?: number): Rect {
+  const pad = padOverride ?? padOf(c, effect);
   return {
     x0: Math.max(0, c.core.x0 - pad),
     y0: Math.max(0, c.core.y0 - pad),
@@ -61,7 +61,7 @@ export function applyAnalog(out: Img, region: Region, s: Settings): Rect | null 
   if (c === null) return null;
   const rng = new Rng(region.seed ?? hashSeed(s.seed, region.id));
   const effect = effectOf(region);
-  const canvas = canvasOfAnalog(c, out.width, out.height, effect);
+  const canvas = canvasOfAnalog(c, out.width, out.height, effect, region.kind === 'brush' ? region.pad : undefined);
   const cw = canvas.x1 - canvas.x0;
   const ch = canvas.y1 - canvas.y0;
 

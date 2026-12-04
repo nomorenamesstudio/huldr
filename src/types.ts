@@ -4,7 +4,7 @@ import type { Rect } from './img.ts';
 export const MCU = 16;
 
 export type RectRegion = { id: number; kind: 'rect'; x: number; y: number; w: number; h: number; seed?: number; auto?: boolean; analog?: AnalogEffect }; // auto: made by Find eyes
-export type BrushRegion = { id: number; kind: 'brush'; blocks: Uint8Array; cols: number; rows: number; seed?: number; analog?: AnalogEffect };
+export type BrushRegion = { id: number; kind: 'brush'; blocks: Uint8Array; cols: number; rows: number; seed?: number; analog?: AnalogEffect; pad?: number }; // pad: analog canvas margin override, set when boxes are merged
 // blocks: one byte per 16 px image block, cols = ceil(W/16), rows = ceil(H/16); 1 = hidden
 export type Region = RectRegion | BrushRegion;
 

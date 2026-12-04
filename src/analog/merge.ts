@@ -1,6 +1,7 @@
 import { MCU, type BrushRegion, type Region } from '../types.ts';
 import { coreOf } from '../glitch/geometry.ts';
 import { effectOf } from './apply.ts';
+import { padOf } from './pad.ts';
 
 type Box = { x0: number; y0: number; x1: number; y1: number }; // in 16 px blocks, x1/y1 exclusive
 
@@ -83,7 +84,9 @@ export function mergeTouching(regions: Region[], W: number, H: number): Region[]
     for (const { i: bi, box: g } of bridges)
       if (root(bi) === i) for (let y = g.y0; y < g.y1; y++) blocks.fill(1, y * cols + g.x0, y * cols + g.x1);
     const first = members[0]!.r;
-    const merged: BrushRegion = { id: first.id, kind: 'brush', blocks, cols, rows, analog: effectOf(first) };
+    // the merged shape's margin is its biggest member's, not 0.6 x the whole span: keeps the canvas (and the render time) near the sum of the parts
+    const pad = Math.max(...members.map(({ r }) => { const c = coreOf(r, W, H, MCU); return c ? padOf(c, effectOf(r)) : 0; }));
+    const merged: BrushRegion = { id: first.id, kind: 'brush', blocks, cols, rows, analog: effectOf(first), pad };
     if (first.seed !== undefined) merged.seed = first.seed;
     out.push(merged);
   }
