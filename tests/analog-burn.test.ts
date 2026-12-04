@@ -660,9 +660,11 @@ describe('burn', () => {
             analog: { ...ANALOG_DEFAULTS, burnSize, burnRim },
           };
           const { image: out, dirty } = renderAll(src, [region], s);
-          expect(dirty.length).toBe(1);
-          const r = dirty[0]!;
+          expect(dirty.length).toBe(region.kind === 'brush' ? 2 : 1); // each painted patch burns in its own canvas
+          for (const r of dirty) {
           const ring = (x: number, y: number) => {
+            // a neighbouring patch's own canvas may legitimately burn across this one's ring
+            if (dirty.some((o) => o !== r && x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1)) return;
             const p = (y * W + x) * 4;
             for (let ch = 0; ch < 4; ch++)
               expect(out.data[p + ch], `ring pixel (${x},${y}) channel ${ch}`).toBe(src.data[p + ch]);
@@ -678,6 +680,7 @@ describe('burn', () => {
             ring(r.x0 + 1, y);
             ring(r.x1 - 1, y);
             ring(r.x1 - 2, y);
+          }
           }
         });
       }

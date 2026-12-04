@@ -4,6 +4,8 @@ import { Rng } from '../src/rng.ts';
 import { cellSize } from '../src/glitch/erase.ts';
 import { coreOf } from '../src/glitch/geometry.ts';
 import { renderAll } from '../src/glitch/pipeline.ts';
+import { effectOf } from '../src/analog/apply.ts';
+import { patchesOf } from '../src/analog/patches.ts';
 import { noisyImg, perturbCells } from './helpers.ts';
 import {
   ANALOG_DEFAULTS,
@@ -98,7 +100,9 @@ describe('renderAll analog matrix', () => {
       perturbCells(perturbed, core, analogCell(core));
       expect(renderAll(perturbed, [m.region], s).image.data, 'detail independence').toEqual(ref.image.data);
 
-      expect(ref.dirty.length, 'containment: one dirty rect').toBe(1);
+      // a painted Burn region burns each separate patch in its own canvas, so one dirty rect per patch
+      const burnBrush = m.region.kind === 'brush' && effectOf(m.region) === 'burn';
+      expect(ref.dirty.length, 'containment: one dirty rect per canvas').toBe(burnBrush ? patchesOf(core).length : 1);
       expect(outsideDirtyDiffers(ref, src), 'containment: outside dirty equals source').toBe(0);
 
       const again = renderAll(src, [m.region], s);
