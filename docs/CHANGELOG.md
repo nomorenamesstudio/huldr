@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-04 Fix: Analog boxes with the same effect that touch or overlap now merge into one hole (Tear and Scratch-out used to draw each box on top of the other).
+
 ## 0.2.1 (2026-12-02)
 
 Facebook and Messenger's in-app browser on Android can't save files, so huldr now says so up front.
