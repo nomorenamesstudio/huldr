@@ -167,20 +167,22 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
   // a patch near an image border is torn off that border: grow the seed toward it as a wedge. It starts
   // as wide as the painted shape is along the border-side 16 px and widens toward the border, so a
   // brush line tears off like a ripped corner, not like a box dropped onto the edge
-  const WEDGE = 0.6; // each side widens by this share of the wedge length
+  const WEDGE = 0.5; // each side widens by up to this share of the wedge length
   const BAND = 16;
   const FLARE = 40; // a patch that already touches the border flares out over this many px
   const near = { l: imgL && gx0 <= nearPx, r: imgR && cw - gx1 <= nearPx, t: imgT && gy0 <= nearPx, b: imgB && ch - gy1 <= nearPx };
   if (near.l || near.r || near.t || near.b) {
-    // the painted shape's extent along each border, over its nearest BAND px
+    // the painted shape's extent along each border, over the nearest 40% of its depth (at least BAND px): a round
+    // blob is as wide there as it is across, so the wedge starts broad instead of as a narrow neck
+    const bandX = Math.max(BAND, 0.4 * (gx1 - gx0)), bandY = Math.max(BAND, 0.4 * (gy1 - gy0));
     const ext = { l: [ch, 0], r: [ch, 0], t: [cw, 0], b: [cw, 0] } as Record<string, [number, number]>;
     for (const idx of info.pixels) {
       const x = idx % cw;
       const y = (idx - x) / cw;
-      if (x < gx0 + BAND) { ext.l![0] = Math.min(ext.l![0], y); ext.l![1] = Math.max(ext.l![1], y); }
-      if (x >= gx1 - BAND) { ext.r![0] = Math.min(ext.r![0], y); ext.r![1] = Math.max(ext.r![1], y); }
-      if (y < gy0 + BAND) { ext.t![0] = Math.min(ext.t![0], x); ext.t![1] = Math.max(ext.t![1], x); }
-      if (y >= gy1 - BAND) { ext.b![0] = Math.min(ext.b![0], x); ext.b![1] = Math.max(ext.b![1], x); }
+      if (x < gx0 + bandX) { ext.l![0] = Math.min(ext.l![0], y); ext.l![1] = Math.max(ext.l![1], y); }
+      if (x >= gx1 - bandX) { ext.r![0] = Math.min(ext.r![0], y); ext.r![1] = Math.max(ext.r![1], y); }
+      if (y < gy0 + bandY) { ext.t![0] = Math.min(ext.t![0], x); ext.t![1] = Math.max(ext.t![1], x); }
+      if (y >= gy1 - bandY) { ext.b![0] = Math.min(ext.b![0], x); ext.b![1] = Math.max(ext.b![1], x); }
     }
     const fill = (x: number, y: number): void => {
       if (x >= 0 && y >= 0 && x < cw && y < ch) seed[y * cw + x] = 1;
@@ -190,9 +192,13 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
     const wedge = (side: 'l' | 'r' | 't' | 'b', gap: number): void => {
       const len = gap > 0 ? gap : FLARE;
       const [lo, hi] = ext[side]!;
+      const k = 'ltrb'.indexOf(side) * 5.3;
       for (let t = 0; t < len; t++) {
-        const e = WEDGE * len * (1 - t / len);
-        for (let u = Math.floor(lo - e); u <= Math.ceil(hi + e); u++) {
+        // a torn corner, not a funnel: each side opens on its own noise, and only flares out near the border
+        const f = Math.pow(1 - t / len, 1.35);
+        const eLo = WEDGE * len * f * (0.45 + 1.0 * valueNoise(t / 16 + k, 3.1, nseed ^ 0x77a1));
+        const eHi = WEDGE * len * f * (0.45 + 1.0 * valueNoise(t / 16 + k, 9.7, nseed ^ 0x3b55));
+        for (let u = Math.floor(lo - eLo); u <= Math.ceil(hi + eHi); u++) {
           if (side === 't') fill(u, t);
           else if (side === 'b') fill(u, ch - 1 - t);
           else if (side === 'l') fill(t, u);
@@ -281,6 +287,43 @@ function tornMask(info: PatchInfo, tearRough: number, nseed: number, cw: number,
       if (m[i] === 0) continue;
       const trim = (!imgL && x < CANVAS_MARGIN) || (!imgR && x >= cw - CANVAS_MARGIN) || (!imgT && y < CANVAS_MARGIN) || (!imgB && y >= ch - CANVAS_MARGIN);
       if (trim) m[i] = 0;
+    }
+  }
+  // two wedges (or a wedge and the corner) can leave a scrap of photo cut off between the tear and the
+  // image border: tear that away too, as paper torn off a corner would. Photo that runs on past a canvas
+  // side which is not an image border is the main photo and stays.
+  const label = new Int32Array(cw * ch);
+  const q = new Int32Array(cw * ch);
+  const comps: { size: number; attached: boolean; start: number }[] = [];
+  for (let s0 = 0; s0 < cw * ch; s0++) {
+    if (m[s0] !== 0 || label[s0] !== 0) continue;
+    const id = comps.length + 1;
+    let qh = 0, qt = 0, attached = false;
+    q[qt++] = s0;
+    label[s0] = id;
+    while (qh < qt) {
+      const j = q[qh++]!;
+      const x = j % cw, y = (j - x) / cw;
+      if ((!imgL && x === 0) || (!imgR && x === cw - 1) || (!imgT && y === 0) || (!imgB && y === ch - 1)) attached = true;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+        const ni = ny * cw + nx;
+        if (m[ni] !== 0 || label[ni] !== 0) continue;
+        label[ni] = id;
+        q[qt++] = ni;
+      }
+    }
+    comps.push({ size: qt, attached, start: s0 });
+  }
+  if (comps.length > 1) {
+    let biggest = 0;
+    for (let k = 1; k < comps.length; k++) if (comps[k]!.size > comps[biggest]!.size) biggest = k;
+    const hasMain = comps.some((c0) => c0.attached);
+    for (let k = 0; k < comps.length; k++) {
+      const c0 = comps[k]!;
+      if (c0.attached || (!hasMain && k === biggest) || c0.size > 0.5 * cw * ch) continue;
+      for (let i = 0; i < cw * ch; i++) if (label[i] === k + 1) m[i] = 1;
     }
   }
   return m;
@@ -509,6 +552,48 @@ function putPx(data: Uint8ClampedArray, w: number, h: number, x: number, y: numb
   data[p + 3] = a;
 }
 
+/**
+ * Separate patches that are torn toward the same image edge, with their wedges running into each other,
+ * become one patch, so the paper between them is torn away completely instead of leaving a photo sliver.
+ */
+function unionNearEdge(patches: Uint8Array[], cols: number, rows: number, c: Core, W: number, H: number): Uint8Array[] {
+  if (patches.length < 2) return patches;
+  const nearPx = NEAR_EDGE * Math.min(W, H);
+  const boxes = patches.map((m) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+    for (let k = 0; k < m.length; k++) {
+      if (m[k] === 0) continue;
+      const i = k % cols, j = (k - i) / cols;
+      x0 = Math.min(x0, c.core.x0 + i * c.b); x1 = Math.max(x1, c.core.x0 + (i + 1) * c.b);
+      y0 = Math.min(y0, c.core.y0 + j * c.b); y1 = Math.max(y1, c.core.y0 + (j + 1) * c.b);
+    }
+    return { x0, y0, x1: Math.min(x1, W), y1: Math.min(y1, H) };
+  });
+  // per side: the patch's distance to that image border, and its span along it (widened by how far its wedge opens)
+  const sideOf = (b: (typeof boxes)[number], side: 'l' | 'r' | 't' | 'b'): { lo: number; hi: number } | null => {
+    const gap = side === 'l' ? b.x0 : side === 'r' ? W - b.x1 : side === 't' ? b.y0 : H - b.y1;
+    if (gap > nearPx) return null;
+    const e = 0.6 * Math.max(gap, 24);
+    return side === 'l' || side === 'r' ? { lo: b.y0 - e, hi: b.y1 + e } : { lo: b.x0 - e, hi: b.x1 + e };
+  };
+  const group = patches.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let i = 0; i < patches.length; i++)
+    for (let j = i + 1; j < patches.length; j++)
+      for (const side of ['l', 'r', 't', 'b'] as const) {
+        const a = sideOf(boxes[i]!, side), b = sideOf(boxes[j]!, side);
+        if (a && b && a.lo <= b.hi && b.lo <= a.hi && root(i) !== root(j)) group[root(j)] = root(i);
+      }
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < patches.length; i++) {
+    if (root(i) !== i) continue;
+    const merged = patches[i]!.slice();
+    for (let j = 0; j < patches.length; j++) if (j !== i && root(j) === i) for (let k = 0; k < merged.length; k++) if (patches[j]![k] !== 0) merged[k] = 1;
+    out.push(merged);
+  }
+  return out;
+}
+
 export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng, image: { W: number; H: number }): void {
   const cw = canvas.x1 - canvas.x0;
   const ch = canvas.y1 - canvas.y0;
@@ -522,7 +607,7 @@ export function tear(o: Img, canvas: Rect, c: Core, a: AnalogSettings, rng: Rng,
   const B = c.b;
   const cols = Math.ceil((c.core.x1 - c.core.x0) / B);
   const rows = Math.ceil((c.core.y1 - c.core.y0) / B);
-  const patches = patchesOf(c);
+  const patches = unionNearEdge(patchesOf(c), cols, rows, c, W, H);
   const n = cw * ch;
   const data = o.data;
   const imgL = canvas.x0 === 0, imgR = canvas.x1 === W, imgT = canvas.y0 === 0, imgB = canvas.y1 === H;

@@ -812,3 +812,18 @@ describe('a painted shape is torn along its own outline', () => {
     }
   }
 });
+
+describe('two tears running to the same image edge', () => {
+  it('tear away the paper between them completely, up to the border', () => {
+    const w = 640, h = 480, cols = w / MCU, rows = h / MCU;
+    const blocks = new Uint8Array(cols * rows);
+    // two blobs 3 blocks apart, 3 blocks from the right border
+    for (const [r0, r1] of [[8, 12], [16, 20]]) for (let r = r0; r <= r1; r++) for (let c = cols - 8; c < cols - 3; c++) blocks[r * cols + c] = 1;
+    const flat: Img = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(128) };
+    for (let i = 0; i < w * h; i++) flat.data[i * 4 + 3] = 255;
+    const { image } = renderTear(flat, { id: 1, kind: 'brush', blocks, cols, rows, analog: 'tear' }, 1, { tearRough: 0.5 });
+    const lum = (x: number, y: number): number => image.data[(y * w + x) * 4]!;
+    // the border column between the two blobs (rows 13-15) is all hole, not specks of photo (without the join: gaps)
+    for (let y = 13 * 16 - 8; y < 16 * 16 + 8; y += 4) expect(lum(w - 2, y), `border pixel y=${y}`).toBeLessThan(60);
+  });
+});
