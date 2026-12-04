@@ -328,7 +328,15 @@ function renderBusy(on: boolean): void {
   else stage.classList.remove('rendering');
 }
 
-function postRender(): void {
+let renderInFlight = false; // the worker renders one job at a time and can't drop queued ones, so don't stack them behind a slow render
+let renderAgain = false;
+function postRender(force = false): void {
+  if (renderInFlight && !force) {
+    renderAgain = true; // run once more, with the latest state, as soon as the current render lands
+    return;
+  }
+  renderInFlight = true;
+  renderAgain = false;
   job++;
   lastRenderJob = job;
   renderBusy(true);
@@ -346,7 +354,7 @@ function requestRender(final: boolean): void {
 /** Render the current state and encode it; the worker refuses if that render failed. */
 function requestExport(quality: number): Promise<Uint8Array> {
   clearTimeout(renderTimer);
-  postRender();
+  postRender(true);
   const renderJob = lastRenderJob;
   job++;
   pendingExport?.reject(new Error('superseded'));
@@ -363,14 +371,19 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     pendingLoad = null;
   } else if (m.type === 'rendered') {
     if (m.job !== lastRenderJob) return; // a newer render is already posted
+    renderInFlight = false;
     renderBusy(false);
     view.patch(m.crops, dirty);
     dirty = m.crops.map((c) => c.rect);
+    if (renderAgain) postRender();
   } else if (m.type === 'exported') {
     if (pendingExport?.job === m.job) pendingExport.resolve(m.jpeg);
     pendingExport = null;
   } else if (m.type === 'error') {
-    if (m.job === lastRenderJob) renderBusy(false); // a failed render must not leave the spinner on
+    if (m.job === lastRenderJob) {
+      renderBusy(false); // a failed render must not leave the spinner on
+      renderInFlight = false;
+    }
     if (m.job === lastRenderJob && pendingExport) return; // the export refusal right behind it says it once
     if (m.job === -1 && pendingLoad) {
       pendingLoad.reject(new Error(m.message));
@@ -381,7 +394,10 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     } else showToast(m.message);
   }
 };
-worker.onerror = (e) => showToast(`Worker error: ${e.message}`);
+worker.onerror = (e) => {
+  renderInFlight = false;
+  showToast(`Worker error: ${e.message}`);
+};
 
 /* ---------- loading ---------- */
 
@@ -446,6 +462,8 @@ async function openFile(file: File, seq: number): Promise<void> {
   clearTimeout(renderTimer);
   job++;
   lastRenderJob = job; // drop any in-flight render of the previous photo
+  renderInFlight = false;
+  renderAgain = false;
   empty.hidden = true;
   editor.hidden = false;
   view.setImage(bitmap, W, H);
