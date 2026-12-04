@@ -27,14 +27,12 @@ describe('mergeTouching', () => {
     expect(out).toEqual([a, far]);
     expect(mergeTouching([rect(1, 0, 0, 64, 64, 'burn'), rect(2, 32, 32, 64, 64, 'tear')], W, H)).toHaveLength(2);
   });
-  it('joins boxes whose drawn effects meet across a gap, filling the gap; leaves far ones apart', () => {
-    const a = rect(1, 0, 0, 64, 64), b = rect(2, 90, 0, 64, 64); // 32 px apart
-    // pretend each effect paints 20 px past its box: they meet in the middle
-    const grow = (r: RectRegion) => ({ rect: { x0: Math.max(0, r.x - 20), y0: 0, x1: r.x + r.w + 20, y1: 84 }, mask: new Uint8Array((r.w + 40 + Math.min(0, r.x - 20)) * 84).fill(1) });
-    const out = mergeTouching([a, b], W, H, (r) => grow(r as RectRegion));
+  it('joins Tear/Scratch boxes whose holes reach each other across a gap, filling it; leaves far ones apart', () => {
+    const a = rect(1, 0, 0, 64, 64), b = rect(2, 96, 0, 64, 64); // 32 px apart
+    const out = mergeTouching([a, b], W, H);
     expect(out).toHaveLength(1);
-    expect(hidePixels(out[0]!, W, H)[32 * W + 72]).toBe(1); // inside the gap
-    expect(mergeTouching([a, b], W, H)).toHaveLength(2); // no measurement: only real contact merges
-    expect(mergeTouching([a, rect(3, 250, 0, 64, 64)], W, H, (r) => grow(r as RectRegion))).toHaveLength(2); // canvases don't even overlap
+    expect(hidePixels(out[0]!, W, H)[32 * W + 80]).toBe(1); // inside the gap
+    expect(mergeTouching([a, rect(3, 250, 0, 64, 64)], W, H)).toHaveLength(2); // far apart
+    expect(mergeTouching([{ ...a, analog: 'burn' }, { ...b, analog: 'burn' }], W, H)).toHaveLength(2); // Burn blends by itself
   });
 });

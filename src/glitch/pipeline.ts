@@ -10,8 +10,8 @@ import { erase } from './erase.ts';
 import { boxDownscale, nearestUpscale } from './resample.ts';
 import { scramble } from './scramble.ts';
 import { shapeMask, shapeOf, shapeRect } from './shape.ts';
-import { applyAnalog, effectOf, sanitizeAnalog } from '../analog/apply.ts';
-import { mergeTouching, type Extent } from '../analog/merge.ts';
+import { applyAnalog, sanitizeAnalog } from '../analog/apply.ts';
+import { mergeTouching } from '../analog/merge.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
@@ -100,8 +100,6 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
   return canvas;
 }
 
-const extentCache = new WeakMap<Img, Map<string, Extent | null>>();
-
 /**
  * Clone the source and apply every region in id order; each region reads the
  * output of the ones before it (spec §5.5), with its own per-region RNG.
@@ -113,33 +111,7 @@ export function renderAll(source: Img, regions: Region[], s: Settings): { image:
   const dirty: Rect[] = [];
   // trust boundary: analog settings arrive over the worker protocol; sanitize once for every region
   const settings: Settings = s.technique === 'analog' ? { ...s, analog: sanitizeAnalog(s.analog) } : s;
-  // merge regions whose drawn effects meet: each drawn Tear/Scratch box is rendered alone to see where it
-  // really paints, then undone. Cached per source image so only moved or re-styled boxes are measured again.
-  const a = settings.analog!;
-  const extent = (r: Region): Extent | null => {
-    const fx = effectOf(r);
-    if (r.kind !== 'rect' || fx === 'burn') return null; // painted strokes only merge on contact; Burn's holes blend by themselves
-    const sliders = fx === 'tear' ? [a.tearRough, a.tearPaper] : [a.scratchViolence, a.scratchWidth, a.scratchSpread];
-    const key = JSON.stringify([r.x, r.y, r.w, r.h, fx, r.seed ?? r.id, settings.seed, sliders]);
-    let cache = extentCache.get(source);
-    if (!cache || cache.size > 64) extentCache.set(source, (cache = new Map()));
-    const hit = cache.get(key);
-    if (hit !== undefined) return hit;
-    const rect = applyAnalog(image, r, settings);
-    if (rect === null) return null;
-    const w = rect.x1 - rect.x0, mask = new Uint8Array(w * (rect.y1 - rect.y0));
-    for (let y = rect.y0; y < rect.y1; y++)
-      for (let x = rect.x0; x < rect.x1; x++) {
-        const p = (y * image.width + x) * 4;
-        const d = Math.abs(image.data[p]! - source.data[p]!) + Math.abs(image.data[p + 1]! - source.data[p + 1]!) + Math.abs(image.data[p + 2]! - source.data[p + 2]!);
-        mask[(y - rect.y0) * w + x - rect.x0] = d > 48 ? 1 : 0; // ignores the faint soft shadow
-      }
-    pasteImg(image, cropImg(source, rect), rect.x0, rect.y0);
-    const e = { rect, mask };
-    cache.set(key, e);
-    return e;
-  };
-  const todo = settings.technique === 'analog' ? mergeTouching(regions, source.width, source.height, extent) : regions;
+  const todo = settings.technique === 'analog' ? mergeTouching(regions, source.width, source.height) : regions;
   for (const region of [...todo].sort((a, b) => a.id - b.id)) {
     const rect = settings.technique === 'analog' ? applyAnalog(image, region, settings) : applyRegion(image, region, settings);
     if (rect !== null) dirty.push(rect);
