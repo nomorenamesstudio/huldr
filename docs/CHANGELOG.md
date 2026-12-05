@@ -4,20 +4,31 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.2.2 (2026-12-05)
+
+Analog gets much faster with painted strokes, boxes that sit together tear as one, and Tear learns to rip off the edge of the photo properly.
+
+- **One hole, not two:** Tear and Scratch-out boxes that touch, overlap or sit close (like Find eyes' two eyes) now draw a single merged hole.
+- **Torn off the edge:** a Tear near or touching a photo edge opens as a ragged, broad bite following the paint, not a box or a funnel. Tears running to the same edge join, and any scrap of photo cut off between them is torn away.
+- **Faster painting:** Burn with many separate strokes no longer takes minutes (900 blocks in 100 patches: 48 s to 2 s), long Tear strokes render on a smaller canvas, and painting no longer stacks slow renders behind each other.
+- **It shows it's working:** the boxes and strokes that are rendering pulse until they land.
+- **Cleaner switching:** moving between Glitch and Analog repaints the photo from scratch, so nothing from the other style lingers.
+- **Debugging:** add `?debug` to the address for an on-screen log of every render (phones have no console).
+
+<details>
+<summary>Development log for 0.2.2</summary>
+
 - 2026-12-04 Fix: a Tear near an image edge opens as a ragged, broad bite instead of a funnel; tears running to the same edge join and scraps of photo cut off between them are torn away.
-
 - 2026-12-04 Fix: Tear on a long painted stroke no longer works on a photo-sized canvas; its margin is capped at 160 px (edges still reach the border), so big strokes render faster.
-
 - 2026-12-04 Fix: a Tear near (or touching) an image edge now opens as a wedge that widens toward the edge and follows the painted shape, instead of a box-shaped cut.
-
 - 2026-12-04 Fix: painting many separate strokes with Burn no longer takes minutes; each separate patch burns in its own small canvas (900 blocks in 100 patches: 48 s to 2 s).
-
 - 2026-12-04 Fix: switching between Glitch and Analog repaints the photo from scratch, and a paint that fails half-way is cleaned up on the next render, so no crop of the other technique can linger on screen.
-
 - 2026-12-04 Feature: while a render takes more than a moment, the boxes and painted strokes being rendered pulse, so a slow Tear or Scratch visibly acknowledges the edit.
 - 2026-12-04 Fix: only one render runs at a time, so painting a big area no longer queues several slow renders behind each other.
-
-- 2026-12-04 Fix: Analog boxes with the same effect that touch or overlap now merge into one hole (Tear and Scratch-out used to draw each box on top of the other). Boxes whose drawn holes really run into each other (measured from the render, like Find eyes' two eyes) join too.
+- 2026-12-04 Fix: Analog boxes with the same effect that touch or overlap now merge into one hole (Tear and Scratch-out used to draw each box on top of the other). Tear and Scratch-out boxes whose holes would run into each other (judged from box distance, like Find eyes' two eyes) join too.
+- 2026-12-05 Feature: `?debug` shows the render lifecycle (post, done in N ms, stale, errors, a "still running" watchdog) in an on-screen log.
+- 2026-12-05 Fix: a render whose paint threw no longer blocks the next queued render.
+</details>
 
 ## 0.2.1 (2026-12-02)
 
