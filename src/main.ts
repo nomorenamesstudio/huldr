@@ -489,6 +489,30 @@ worker.onerror = (e) => {
   showToast(`Worker error: ${e.message}`);
 };
 
+if (debugOn) {
+  // ?debug: copy what's drawn (regions, settings, seeds) as JSON, to replay the same scene in another build
+  const btn = document.createElement('button');
+  btn.textContent = 'copy scene';
+  btn.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);z-index:99;font:600 12px system-ui;padding:6px 12px;border-radius:99px;border:0;background:#2fe0ff;color:#141416';
+  btn.addEventListener('click', async () => {
+    const json = JSON.stringify({
+      name: state.name, W: state.W, H: state.H, settings: state.settings,
+      regions: state.regions.map((r) => (r.kind === 'brush' ? { ...r, blocks: undefined, set: [...r.blocks.keys()].filter((k) => r.blocks[k] !== 0) } : r)),
+    });
+    try {
+      await navigator.clipboard.writeText(json);
+      dlog(`copied scene (${json.length} chars)`);
+    } catch {
+      const ta = document.createElement('textarea'); // no clipboard (not a secure page): select it by hand
+      ta.value = json;
+      ta.style.cssText = 'position:fixed;inset:10% 4%;z-index:100;width:92%;height:40%';
+      document.body.append(ta);
+      ta.select();
+    }
+  });
+  document.body.append(btn);
+}
+
 window.addEventListener('error', (e) => dlog(`ERROR: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => dlog(`REJECTED: ${String(e.reason)}`));
 

@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-05 Feature: `?debug` adds a "copy scene" button that copies the drawn boxes, strokes, settings and seeds as JSON, to replay the same scene in another build.
+
 ## 0.2.2 (2026-12-05)
 
 Analog gets much faster with painted strokes, boxes that sit together tear as one, and Tear learns to rip off the edge of the photo properly.
