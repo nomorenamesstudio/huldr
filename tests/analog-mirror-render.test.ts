@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cropImg, type Img } from '../src/img.ts';
+import { createImg, cropImg, type Img } from '../src/img.ts';
 import { Rng } from '../src/rng.ts';
 import { coreOf } from '../src/glitch/geometry.ts';
 import { DARK } from '../src/analog/dark.ts';
@@ -17,7 +17,11 @@ const BOX: RectRegion = { id: 1, kind: 'rect', x: 140, y: 120, w: 200, h: 120, a
 
 const A = (over: Partial<AnalogSettings>): AnalogSettings => ({ ...ANALOG_DEFAULTS, mirrorReach: 0.5, ...over });
 
-const isDark = (px: number): boolean => px === DARK[0];
+/** DARK fill is modulated by ±4% noise, so classify within its range, not by exact equality. */
+const isDark = (o: Img, i: number): boolean => {
+  const p = i * 4;
+  return Math.abs(o.data[p]! - DARK[0]) <= 6 && Math.abs(o.data[p + 1]! - DARK[1]) <= 6 && Math.abs(o.data[p + 2]! - DARK[2]) <= 6;
+};
 
 /** Direct render of one Mirror box: crop -> labels -> render (the joint pass without the erase). */
 function run(src: Img, a: AnalogSettings, region: RectRegion = BOX) {
@@ -33,14 +37,14 @@ function run(src: Img, a: AnalogSettings, region: RectRegion = BOX) {
   return { src, srcCrop, o, labels, shards, impacts, canvas, region };
 }
 
-/** Share of the shard's labelled pixels that are exactly DARK. */
+/** Share of the shard's labelled pixels that read as DARK. */
 function darkShare({ o, labels }: ReturnType<typeof run>, id: number): { share: number; area: number } {
   let total = 0;
   let darkPx = 0;
   for (let i = 0; i < labels.length; i++) {
     if (labels[i] !== id) continue;
     total++;
-    if (isDark(o.data[i * 4]!)) darkPx++;
+    if (isDark(o, i)) darkPx++;
   }
   return { share: total === 0 ? 0 : darkPx / total, area: total };
 }
@@ -73,6 +77,49 @@ function boundaryPixels(labels: Int32Array, w: number, h: number): Uint8Array {
   return edge;
 }
 
+/** Grey photo with a hard left/dark-right/light gradient strictly inside `box`. */
+function boxGradient(w: number, h: number, box: RectRegion): Img {
+  const img = createImg(w, h);
+  const mid = box.x + box.w / 2;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const inside = x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
+      const v = inside ? (x < mid ? 32 : 224) : 128;
+      const p = (y * w + x) * 4;
+      img.data[p] = v;
+      img.data[p + 1] = v;
+      img.data[p + 2] = v;
+    }
+  }
+  return img;
+}
+
+/** Mean red of the box's left / right half in crop coordinates. */
+function halfMeans(img: Img, canvas: ReturnType<typeof run>['canvas'], box: RectRegion): { left: number; right: number } {
+  const x0 = box.x - canvas.x0;
+  const x1 = box.x + box.w - canvas.x0;
+  const y0 = box.y - canvas.y0;
+  const y1 = box.y + box.h - canvas.y0;
+  const mid = (x0 + x1) >> 1;
+  let l = 0;
+  let lc = 0;
+  let r = 0;
+  let rc = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const v = img.data[(y * img.width + x) * 4]!;
+      if (x < mid) {
+        l += v;
+        lc++;
+      } else {
+        r += v;
+        rc++;
+      }
+    }
+  }
+  return { left: l / lc, right: r / rc };
+}
+
 describe('mirror render', () => {
   it('missing 0: no DARK shard outside the box', () => {
     const { o, canvas } = run(noisyImg(W, H, 3), A({ mirrorMissing: 0 }));
@@ -81,10 +128,21 @@ describe('mirror render', () => {
         const ix = canvas.x0 + x;
         const iy = canvas.y0 + y;
         if (ix >= BOX.x && ix < BOX.x + BOX.w && iy >= BOX.y && iy < BOX.y + BOX.h) continue;
-        const p = (y * o.width + x) * 4;
-        expect(isDark(o.data[p]!) && isDark(o.data[p + 1]!) && isDark(o.data[p + 2]!), `DARK at ${ix},${iy}`).toBe(false);
+        expect(isDark(o, y * o.width + x), `DARK at ${ix},${iy}`).toBe(false);
       }
     }
+  });
+
+  it('centre is scrambled', () => {
+    const src = boxGradient(W, H, BOX);
+    // Full Shatter has the most tiny shards: the hardest case for a coherent feature to survive.
+    const out = run(src, A({ mirrorMissing: 0, mirrorShatter: 1 }));
+    const before = halfMeans(src, out.canvas, BOX);
+    const after = halfMeans(out.o, out.canvas, BOX);
+    const origDiff = Math.abs(before.left - before.right);
+    const newDiff = Math.abs(after.left - after.right);
+    expect(origDiff).toBeGreaterThan(100);
+    expect(newDiff).toBeLessThan(0.25 * origDiff);
   });
 
   it('missing 1: at least 3 whole shards are DARK', () => {
@@ -95,6 +153,19 @@ describe('mirror render', () => {
       if (area >= 8 && share > 0.5) whole++;
     }
     expect(whole).toBeGreaterThanOrEqual(3);
+  });
+
+  it('big shards never drop', () => {
+    const out = run(noisyImg(W, H, 5), A({ mirrorMissing: 1 }));
+    let checked = 0;
+    for (const s of out.shards) {
+      const { share, area } = darkShare(out, s.id);
+      const imp = out.impacts[s.owner]!;
+      if (area <= 0.015 * Math.PI * imp.rx * imp.ry) continue;
+      checked++;
+      expect(share, `shard ${s.id} (area ${area}) fell out`).toBeLessThan(0.05);
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it('missing favours the box', () => {
@@ -131,7 +202,8 @@ describe('mirror render', () => {
       }
     }
     expect(far.length).toBeGreaterThan(500);
-    expect(meanAbsDiff(o.data, srcCrop.data, far)).toBeLessThan(2);
+    // brightness is still ±6% at Shatter 0; geometry is what goes still.
+    expect(meanAbsDiff(o.data, srcCrop.data, far)).toBeLessThan(8);
   });
 
   it('cracks are drawn on label boundaries', () => {
