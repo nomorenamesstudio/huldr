@@ -86,13 +86,14 @@ export function glassCanvas(impacts: Impact[], reach: number, W: number, H: numb
   return { x0: Math.max(0, Math.floor(x0)), y0: Math.max(0, Math.floor(y0)), x1: Math.min(W, Math.ceil(x1)), y1: Math.min(H, Math.ceil(y1)) };
 }
 
-function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorReach' | 'mirrorShatter' | 'mirrorMissing'>>, W: number, H: number, strokes: Stroke[], px: number): Web {
+function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorReach' | 'mirrorShatter' | 'mirrorMissing' | 'mirrorMaterial'>>, W: number, H: number, strokes: Stroke[], px: number): Web {
   const rng = new Rng(imp.seed);
-  const g = a.mirrorReach, k = a.mirrorShatter;
+  // g: glass (1) has harder cracks than plastic (0); Reach only sets how far they run
+  const g = a.mirrorMaterial, k = a.mirrorShatter;
   // the rect impact's ellipse passes through the box corners; the crush sits a bit inside that
   const rx = Math.max(6, imp.rx * 0.9), ry = Math.max(6, imp.ry * 0.95);
   const S = Math.max(rx, ry), cx = imp.x, cy = imp.y;
-  const R = reachOf({ ...imp, strength: S }, g, W, H);
+  const R = reachOf({ ...imp, strength: S }, a.mirrorReach, W, H);
 
   // main radials: long, jagged, never near-parallel; some branch
   const nMain = 9 + Math.round(8 * k) + rng.randrange(3);
@@ -237,8 +238,8 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
   const W = out.width, H = out.height;
   const cw = canvas.x1 - canvas.x0, ch = canvas.y1 - canvas.y0;
   if (impacts.length === 0 || cw <= 0 || ch <= 0) return;
-  const a = { mirrorReach: s.mirrorReach ?? 0.2, mirrorShatter: s.mirrorShatter ?? 0.5, mirrorMissing: s.mirrorMissing ?? 0.15 };
-  const g = a.mirrorReach;
+  const a = { mirrorReach: s.mirrorReach ?? 0.2, mirrorShatter: s.mirrorShatter ?? 0.5, mirrorMissing: s.mirrorMissing ?? 0.15, mirrorMaterial: s.mirrorMaterial === 1 ? 1 : 0 };
+  const g = a.mirrorMaterial; // glass: big pane shifts and harder cracks; plastic: barely moves
   const px = Math.max(1, Math.min(W, H) / 900); // line width unit
   const strokes: Stroke[] = [];
   const webs = impacts.map((imp) => buildWeb(imp, a, W, H, strokes, px));

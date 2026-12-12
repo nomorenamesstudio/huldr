@@ -170,6 +170,7 @@ describe('sanitize (trust boundary)', () => {
       mirrorReach: 0.2,
       mirrorMissing: 0.15,
       mirrorShatter: 0.5,
+      mirrorMaterial: 0,
     });
     expect(sanitizeAnalog({ burnSize: 0.25 })).toEqual({ ...ANALOG_DEFAULTS, burnSize: 0.25 });
   });
