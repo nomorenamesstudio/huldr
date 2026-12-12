@@ -4,7 +4,7 @@ import type { AnalogEffect, Core } from '../types.ts';
  *  its lobed hole, wide rim, stain and halo (Spread must stay live on wide eye
  *  boxes); tear for its outline, paper band and shadow; scratch so stroke
  *  overshoot ends tapered inside the clip margin. */
-const PAD: Record<AnalogEffect, number> = { burn: 1.2, tear: 0.6, scratch: 0.6 };
+const PAD: Record<AnalogEffect, number> = { burn: 1.2, tear: 0.6, scratch: 0.6, mirror: 0.25 };
 
 /** The canvas pad in image px, rounded up to the block grid (shapeOf indexes
  *  blocks from core.x0 - canvas.x0, which must land on whole blocks). */
