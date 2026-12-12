@@ -17,12 +17,17 @@ export function applyMirror(out: Img, regions: Region[], s: Settings): Rect | nu
   const W = out.width;
   const H = out.height;
   const impacts: Impact[] = [];
+  // one web seed per impact, so re-rolling one box changes only its own web
+  const seeds: number[] = [];
   for (const region of regions) {
     const c = coreOf(region, W, H, MCU);
     if (c === null) continue;
-    const rng = new Rng(region.seed ?? hashSeed(s.seed, region.id));
+    const regionSeed = region.seed ?? hashSeed(s.seed, region.id);
+    const rng = new Rng(regionSeed);
     eraseAnalog(out, c, canvasOfAnalog(c, W, H, 'mirror'), rng);
-    impacts.push(...impactsOf(c, rng));
+    const imps = impactsOf(c, rng);
+    for (let k = 0; k < imps.length; k++) seeds.push(hashSeed(regionSeed, k));
+    impacts.push(...imps);
   }
   if (impacts.length === 0) return null;
 
@@ -30,9 +35,8 @@ export function applyMirror(out: Img, regions: Region[], s: Settings): Rect | nu
   const reach = a.mirrorReach ?? 0.2;
   const canvas = mirrorCanvas(impacts, reach, W, H);
   const o = cropImg(out, canvas);
-  // joint seed: the web and shards are one pass over all regions, the impacts keep their own seeds
   const seed = hashSeed(s.seed, regions[0]!.id);
-  const { labels, shards } = buildLabels(impacts, canvas, reach, a.mirrorShatter ?? 0.5, W, H, new Rng(seed));
+  const { labels, shards } = buildLabels(impacts, canvas, reach, a.mirrorShatter ?? 0.5, W, H, seeds);
   renderMirror(o, labels, shards, impacts, canvas, a, new Rng(seed ^ 0x9e3779b9));
   pasteImg(out, o, canvas.x0, canvas.y0);
   return canvas;
