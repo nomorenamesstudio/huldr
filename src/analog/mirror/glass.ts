@@ -1,0 +1,415 @@
+import { cropImg, pasteImg, type Img, type Rect } from '../../img.ts';
+import { Rng } from '../../rng.ts';
+import type { AnalogSettings } from '../../types.ts';
+import { DARK } from '../dark.ts';
+import { valueNoise } from '../noise.ts';
+import type { Impact } from './impacts.ts';
+
+/**
+ * Mirror v2 (owner references, 2026-12-12): bright thin cracks over a photo whose
+ * panes shift, a crushed centre of radial splinters over the erased box, glass dust.
+ * Reach runs plastic -> glass: longer cracks, bigger pane shifts, steadier cracks.
+ * Everything here reads only the post-erase image, so the analog detail-independence
+ * argument holds.
+ */
+
+type P = { x: number; y: number };
+type Stroke = { pts: P[]; w0: number; w1: number; a: number };
+type Facet = { u: number; t: number; ox: number; oy: number; b: number; frost: number; gone: boolean };
+type Web = {
+  cx: number; cy: number; rx: number; ry: number; S: number; R: number; seed: number;
+  radials: P[][]; ang: Float32Array[]; lens: number[];
+  chords: { A: P; m: P; B: P }[][];
+  facets: Facet[]; bins: number[][]; margin: number;
+  lim: Float32Array; // crush outline by angle (LIM_N steps)
+  pane: Float64Array; // per pane: ox, oy, cos, sin, brightness (NaN = not yet made)
+  last: number; // wedge found for the previous pixel (row scans hit it almost always)
+};
+export type MirrorImpact = Impact & { seed: number };
+
+const TAU = Math.PI * 2;
+const U0 = Math.log(0.03), U1 = Math.log(1.3), ANG_W = 3.2; // facet space: log radius x angle (splinter aspect)
+const TB = 64, UB = 16; // facet bins
+const LIM_N = 2048;
+
+const hash = (a: number, b: number): number => {
+  let h = (a * 374761393 + b * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+// angles here are within a few turns of 0, so a couple of adds beat float %
+const mod = (v: number): number => {
+  while (v < 0) v += TAU;
+  while (v >= TAU) v -= TAU;
+  return v;
+};
+
+/** does segment (x0,y0)-(x1,y1) cross segment p-q */
+function crosses(x0: number, y0: number, x1: number, y1: number, p: P, q: P): boolean {
+  const o = (ax: number, ay: number, bx: number, by: number, X: number, Y: number): number => (bx - ax) * (Y - ay) - (by - ay) * (X - ax);
+  return o(p.x, p.y, q.x, q.y, x0, y0) * o(p.x, p.y, q.x, q.y, x1, y1) < 0 && o(x0, y0, x1, y1, p.x, p.y) * o(x0, y0, x1, y1, q.x, q.y) < 0;
+}
+
+/** jagged, roughly radial polyline from p along angle th */
+function crackLine(rng: Rng, p: P, th: number, len: number, step: number, wobble: number): P[] {
+  const pts = [p];
+  let x = p.x, y = p.y, a = th, done = 0;
+  while (done < len) {
+    const st = step * (0.6 + 0.8 * rng.random());
+    a += (rng.random() * 2 - 1) * wobble;
+    a += (th - a) * 0.35;
+    x += Math.cos(a) * st;
+    y += Math.sin(a) * st;
+    done += st;
+    pts.push({ x, y });
+  }
+  return pts;
+}
+const at = (pts: P[], f: number): P => pts[Math.min(pts.length - 1, Math.round(f * (pts.length - 1)))]!;
+
+/** the crack web's reach radius: Reach 0 ~ just past the crush, Reach 1 = farthest photo corner */
+export function reachOf(imp: Impact, reach: number, W: number, H: number): number {
+  const S = imp.strength;
+  const far = Math.max(Math.hypot(imp.x, imp.y), Math.hypot(W - imp.x, imp.y), Math.hypot(imp.x, H - imp.y), Math.hypot(W - imp.x, H - imp.y));
+  return Math.max(1.6 * S, 1.6 * S + (far - 1.6 * S) * Math.pow(reach, 1.3));
+}
+
+/** the rect a set of impacts can touch: cracks, dust and shifted panes, clamped to the photo */
+export function glassCanvas(impacts: Impact[], reach: number, W: number, H: number): Rect {
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for (const imp of impacts) {
+    const e = Math.max(1.35 * reachOf(imp, reach, W, H), 2.6 * imp.strength);
+    x0 = Math.min(x0, imp.x - e); y0 = Math.min(y0, imp.y - e);
+    x1 = Math.max(x1, imp.x + e); y1 = Math.max(y1, imp.y + e);
+  }
+  if (impacts.length === 0) return { x0: 0, y0: 0, x1: 0, y1: 0 };
+  return { x0: Math.max(0, Math.floor(x0)), y0: Math.max(0, Math.floor(y0)), x1: Math.min(W, Math.ceil(x1)), y1: Math.min(H, Math.ceil(y1)) };
+}
+
+function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorReach' | 'mirrorShatter' | 'mirrorMissing'>>, W: number, H: number, strokes: Stroke[], px: number): Web {
+  const rng = new Rng(imp.seed);
+  const g = a.mirrorReach, k = a.mirrorShatter;
+  // the rect impact's ellipse passes through the box corners; the crush sits a bit inside that
+  const rx = Math.max(6, imp.rx * 0.9), ry = Math.max(6, imp.ry * 0.95);
+  const S = Math.max(rx, ry), cx = imp.x, cy = imp.y;
+  const R = reachOf({ ...imp, strength: S }, g, W, H);
+
+  // main radials: long, jagged, never near-parallel; some branch
+  const nMain = 9 + Math.round(8 * k) + rng.randrange(3);
+  const radials: P[][] = [];
+  let ang0 = rng.random() * TAU;
+  for (let i = 0; i < nMain; i++) {
+    ang0 += (TAU / nMain) * (0.7 + 0.6 * rng.random());
+    const len = R * (0.45 + 0.6 * rng.random());
+    const pts = crackLine(rng, { x: cx + Math.cos(ang0) * 2, y: cy + Math.sin(ang0) * 2 }, ang0, len, S * 0.18, 0.22);
+    radials.push(pts);
+    strokes.push({ pts, w0: (1.2 + 0.7 * g) * px, w1: (0.35 + 0.35 * g) * px, a: 0.85 });
+    if (rng.random() < 0.45) {
+      const from = at(pts, 0.3 + 0.4 * rng.random());
+      const dir = ang0 + (rng.random() < 0.5 ? -1 : 1) * (0.25 + 0.35 * rng.random());
+      strokes.push({ pts: crackLine(rng, from, dir, len * (0.2 + 0.3 * rng.random()), S * 0.15, 0.25), w0: (1.0 + 0.5 * g) * px, w1: (0.35 + 0.25 * g) * px, a: 0.75 });
+    }
+  }
+  radials.sort((p, q) => Math.atan2(p[2]!.y - cy, p[2]!.x - cx) - Math.atan2(q[2]!.y - cy, q[2]!.x - cx));
+
+  // sparse chord rings, mostly near the centre; a pane's ring test uses the same bent chord
+  const chords: { A: P; m: P; B: P }[][] = radials.map(() => []);
+  const rings = 2 + Math.round(4 * k) + rng.randrange(2);
+  for (let j = 0; j < rings; j++) {
+    const f = 0.12 + 0.55 * Math.pow((j + 1) / rings, 1.6);
+    for (let i = 0; i < radials.length; i++) {
+      if (rng.random() < 0.35 + 0.1 * j) continue;
+      const A = at(radials[i]!, f * (0.85 + 0.3 * rng.random()));
+      const B = at(radials[(i + 1) % radials.length]!, f * (0.85 + 0.3 * rng.random()));
+      const L = Math.hypot(B.x - A.x, B.y - A.y);
+      const m = { x: (A.x + B.x) / 2 + (rng.random() - 0.5) * 0.15 * L, y: (A.y + B.y) / 2 + (rng.random() - 0.5) * 0.15 * L };
+      strokes.push({ pts: [A, m, B], w0: (1.0 + 0.5 * g) * px, w1: (0.8 + 0.4 * g) * px, a: 0.7 });
+      chords[i]!.push({ A, m, B });
+    }
+  }
+  // fine radials in the crush
+  for (let i = 0; i < 40; i++) {
+    const t = rng.random() * TAU;
+    const reachE = 1 / Math.hypot(Math.cos(t) / rx, Math.sin(t) / ry);
+    const len = reachE * (0.35 + 0.75 * rng.random());
+    strokes.push({ pts: crackLine(rng, { x: cx, y: cy }, t, len, Math.max(4, len / 6), 0.3), w0: 1.1 * px, w1: 0.35 * px, a: 0.6 });
+  }
+
+  // exact crossing angle of each radial with every integer radius (a pane follows its drawn crack)
+  const ang: Float32Array[] = [], lens: number[] = [];
+  for (const pts of radials) {
+    const rs = pts.map((p) => Math.hypot(p.x - cx, p.y - cy));
+    const len = Math.floor(rs[rs.length - 1]!);
+    const tab = new Float32Array(len + 1);
+    let j = 0;
+    for (let r = 0; r <= len; r++) {
+      if (r <= rs[0]!) { tab[r] = Math.atan2(pts[0]!.y - cy, pts[0]!.x - cx); continue; }
+      while (j < rs.length - 2 && !((rs[j]! - r) * (rs[j + 1]! - r) <= 0)) j++;
+      const p = pts[j]!, q = pts[j + 1]!;
+      const ax = p.x - cx, ay = p.y - cy, dx = q.x - p.x, dy = q.y - p.y;
+      const A2 = dx * dx + dy * dy || 1, B2 = 2 * (ax * dx + ay * dy), C2 = ax * ax + ay * ay - r * r;
+      const disc = Math.sqrt(Math.max(0, B2 * B2 - 4 * A2 * C2));
+      let t = (-B2 + disc) / (2 * A2);
+      if (t < 0 || t > 1) t = (-B2 - disc) / (2 * A2);
+      t = Math.min(1, Math.max(0, t));
+      tab[r] = Math.atan2(ay + dy * t, ax + dx * t);
+    }
+    ang.push(tab);
+    lens.push(len);
+  }
+
+  // crush facets: Voronoi in (log r, angle) of the crush ellipse = radial splinters
+  const facets: Facet[] = [];
+  const nF = Math.max(60, Math.min(900, Math.round(((Math.PI * rx * ry) / 260) * (0.6 + 0.8 * k))));
+  for (let i = 0; i < nF; i++) {
+    const u = U0 + (U1 - U0) * Math.pow(rng.random(), 0.8), q = Math.exp(u);
+    facets.push({
+      u, t: rng.random() * TAU,
+      ox: (rng.random() - 0.5) * rx * 0.8, oy: (rng.random() - 0.5) * ry * 0.8,
+      b: 0.85 + 0.3 * rng.random(), frost: (0.1 + 0.45 * rng.random()) * (1 - 0.5 * Math.min(1, q)),
+      gone: q > 0.15 && rng.random() < 0.3 * a.mirrorMissing,
+    });
+  }
+  const bins: number[][] = Array.from({ length: TB * UB }, () => []);
+  facets.forEach((f, i) => bins[Math.min(UB - 1, Math.floor(((f.u - U0) / (U1 - U0)) * UB)) * TB + (Math.floor((f.t / TAU) * TB) % TB)]!.push(i));
+  // uneven crush outline (slow lobes plus splinter spikes), tabulated by angle
+  const lim = new Float32Array(LIM_N + 1);
+  for (let i = 0; i <= LIM_N; i++) {
+    const th = (i / LIM_N) * TAU - Math.PI;
+    const extra = 0.45 * valueNoise(th * 1.6 + 20, 2, imp.seed) + 0.5 * Math.max(0, valueNoise(th * 7 + 40, 3, imp.seed) - 0.55) * 2.2;
+    // lobes reach out mostly along the box's long axis, so a wide eye box keeps a wide crush
+    const along = rx >= ry ? Math.abs(Math.cos(th)) : Math.abs(Math.sin(th));
+    lim[i] = 1.0 + extra * (0.3 + 0.7 * along);
+  }
+  return { cx, cy, rx, ry, S, R, seed: imp.seed, radials, ang, lens, chords, facets, bins, margin: 0.12 * Math.min(rx / 1.25, ry / 1.35), lim, last: 0, pane: new Float64Array(radials.length * 32 * 5).fill(NaN) };
+}
+
+/** max-coverage AA polyline into a 0..255 coverage map over the canvas */
+function strokeInto(map: Uint8Array, cw: number, ch: number, ox: number, oy: number, s: Stroke, hard: number, wScale: number, aScale: number, dx: number, dy: number): void {
+  const n = s.pts.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p = s.pts[i]!, q = s.pts[i + 1]!;
+    const ax = p.x + dx - ox, ay = p.y + dy - oy, bx = q.x + dx - ox, by = q.y + dy - oy;
+    const wa = (s.w0 + (s.w1 - s.w0) * (i / (n - 1))) * wScale, wb = (s.w0 + (s.w1 - s.w0) * ((i + 1) / (n - 1))) * wScale;
+    const r = Math.max(wa, wb) / 2 + 1;
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(cw - 1, Math.ceil(Math.max(ax, bx) + r));
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by) - r)), y1 = Math.min(ch - 1, Math.ceil(Math.max(ay, by) + r));
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        let t = ((x - ax) * vx + (y - ay) * vy) / L2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ex = x - ax - vx * t, ey = y - ay - vy * t;
+        const hw = (wa + (wb - wa) * t) / 2;
+        const cov = Math.min(1, Math.max(0, hw + 0.5 - Math.sqrt(ex * ex + ey * ey)));
+        if (cov <= 0) continue;
+        // brightness wanders along a crack: parts nearly vanish, parts glint
+        const v = Math.round(255 * cov * s.a * aScale * (hard + (1 - hard) * valueNoise((i + t) * 0.7, s.w0 * 13, 5)));
+        const kk = y * cw + x;
+        if (v > map[kk]!) map[kk] = v;
+      }
+  }
+}
+
+/** Chebyshev distance (px) to the nearest hidden pixel, capped */
+function distToHidden(hidden: Uint8Array, cw: number, ch: number, cap: number): Uint16Array {
+  const d = new Uint16Array(cw * ch).fill(cap);
+  for (let k = 0; k < cw * ch; k++) if (hidden[k]) d[k] = 0;
+  const pass = (k: number, j: number): void => { if (d[j]! + 1 < d[k]!) d[k] = d[j]! + 1; };
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const k = y * cw + x;
+    if (x > 0) pass(k, k - 1);
+    if (y > 0) { pass(k, k - cw); if (x > 0) pass(k, k - cw - 1); if (x < cw - 1) pass(k, k - cw + 1); }
+  }
+  for (let y = ch - 1; y >= 0; y--) for (let x = cw - 1; x >= 0; x--) {
+    const k = y * cw + x;
+    if (x < cw - 1) pass(k, k + 1);
+    if (y < ch - 1) { pass(k, k + cw); if (x < cw - 1) pass(k, k + cw + 1); if (x > 0) pass(k, k + cw - 1); }
+  }
+  return d;
+}
+
+/**
+ * Shatter the canvas of `out` (already erased under every hidden pixel) around
+ * `impacts`. `hidden` is the photo-sized hide mask: the crush always fully covers it.
+ */
+export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden: Uint8Array, s: AnalogSettings): void {
+  const W = out.width, H = out.height;
+  const cw = canvas.x1 - canvas.x0, ch = canvas.y1 - canvas.y0;
+  if (impacts.length === 0 || cw <= 0 || ch <= 0) return;
+  const a = { mirrorReach: s.mirrorReach ?? 0.2, mirrorShatter: s.mirrorShatter ?? 0.5, mirrorMissing: s.mirrorMissing ?? 0.15 };
+  const g = a.mirrorReach;
+  const px = Math.max(1, Math.min(W, H) / 900); // line width unit
+  const strokes: Stroke[] = [];
+  const webs = impacts.map((imp) => buildWeb(imp, a, W, H, strokes, px));
+
+  const src = cropImg(out, canvas);
+  const o = cropImg(out, canvas);
+  const hid = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) hid.set(hidden.subarray((canvas.y0 + y) * W + canvas.x0, (canvas.y0 + y) * W + canvas.x1), y * cw);
+  const maxMargin = Math.ceil(Math.max(...webs.map((w) => w.margin))) + 1;
+  const dist = distToHidden(hid, cw, ch, maxMargin + 1);
+
+  const shiftMax = (1.5 + 34 * Math.pow(g, 1.4)) * px, rotMax = 0.003 + 0.035 * g * g;
+  const refl = (v: number, n: number): number => { v = Math.round(v); if (v < 0) v = -v; if (v >= n) v = 2 * n - 2 - v; return v < 0 ? 0 : v >= n ? n - 1 : v; };
+
+  for (let py = 0; py < ch; py++) {
+    const y = canvas.y0 + py;
+    for (let pxi = 0; pxi < cw; pxi++) {
+      const x = canvas.x0 + pxi;
+      const k = py * cw + pxi;
+      // owner: the impact this pixel is nearest to, relative to its size
+      let w = webs[0]!, bestO = Infinity;
+      for (const wi of webs) {
+        const ddx = x - wi.cx, ddy = y - wi.cy;
+        const v = (ddx * ddx + ddy * ddy) / (wi.S * wi.S);
+        if (v < bestO) { bestO = v; w = wi; }
+      }
+      const vx = x - w.cx, vy = y - w.cy;
+      const ex = vx / w.rx, ey = vy / w.ry;
+      const d = Math.sqrt(ex * ex + ey * ey);
+      const rr = Math.sqrt(vx * vx + vy * vy);
+      const th = Math.atan2(vy, vx);
+      const nearHide = dist[k]! <= w.margin;
+
+      // crush zone: uneven outline (slow lobes plus splinter spikes), always over the hidden pixels
+      const lim = w.lim[Math.round(((th + Math.PI) / TAU) * LIM_N)]!;
+      if (d < lim || nearHide) {
+        const inHide = Math.max(0, 1 - dist[k]! / Math.max(1, w.margin));
+        const fade = Math.max(inHide, Math.min(1, Math.max(0, (lim - d) / 0.3)));
+        // nearest two facets in (log r, angle) space, from the neighbouring bins
+        const u = Math.log(Math.max(0.03, d)), t = th < 0 ? th + TAU : th;
+        const ub = Math.min(UB - 1, Math.max(0, Math.floor(((u - U0) / (U1 - U0)) * UB))), tb = Math.floor((t / TAU) * TB) % TB;
+        const wt = Math.min(1, Math.exp(u) * 2.5);
+        let b1 = -1, b2 = -1, d1 = Infinity, d2 = Infinity;
+        for (let du = -1; du <= 1; du++) {
+          const uu = ub + du;
+          if (uu < 0 || uu >= UB) continue;
+          for (let dt = -3; dt <= 3; dt++) {
+            for (const fi of w.bins[uu * TB + ((tb + dt + TB) % TB)]!) {
+              const F = w.facets[fi]!;
+              let da = Math.abs(t - F.t);
+              if (da > Math.PI) da = TAU - da;
+              const dd = (u - F.u) ** 2 + (da * ANG_W) ** 2 * wt;
+              if (dd < d1) { d2 = d1; b2 = b1; d1 = dd; b1 = fi; } else if (dd < d2) { d2 = dd; b2 = fi; }
+            }
+          }
+        }
+        if (b1 >= 0) {
+          const F = w.facets[b1]!;
+          const q = k * 4;
+          if (F.gone && fade > 0.5) {
+            // a splinter fell out: the dark backing shows
+            const n = 0.96 + 0.08 * valueNoise(x / 40, y / 40, w.seed);
+            for (let c = 0; c < 3; c++) o.data[q + c] = DARK[c]! * n;
+            continue;
+          }
+          const fx = refl(x + F.ox * fade - canvas.x0, cw), fy = refl(y + F.oy * fade - canvas.y0, ch);
+          const sq = (fy * cw + fx) * 4;
+          const edge = b2 < 0 ? 0 : Math.max(0, 1 - (Math.sqrt(d2) - Math.sqrt(d1)) / 0.035);
+          const f2 = Math.min(1, (F.frost + edge * 0.4) * fade);
+          for (let c = 0; c < 3; c++) {
+            const v = src.data[sq + c]! * F.b;
+            o.data[q + c] = v + (240 - v) * f2;
+          }
+          continue;
+        }
+      }
+
+      // panes: the wedge between two cracks at this radius, split by the chords crossing it
+      const r = Math.floor(rr);
+      const nR = w.ang.length;
+      let L = -1, Rt = -1;
+      {
+        // fast path: still inside the previous pixel's wedge
+        const l = w.last, rt = l + 1 === nR ? 0 : l + 1;
+        if (r <= w.lens[l]! && r <= w.lens[rt]!) {
+          const al = w.ang[l]![r]!;
+          if (mod(th - al) < mod(w.ang[rt]![r]! - al)) { L = l; Rt = rt; }
+        }
+      }
+      if (L < 0) {
+        let bl = Infinity, br = Infinity;
+        for (let i = 0; i < nR; i++) {
+          if (r > w.lens[i]!) continue;
+          const ai = w.ang[i]![r]!;
+          const dl = mod(th - ai), dr = mod(ai - th);
+          if (dl < bl) { bl = dl; L = i; }
+          if (dr < br) { br = dr; Rt = i; }
+        }
+        if (L < 0) continue;
+        w.last = L;
+      }
+      // a wedge merged past a crack's end stays put, so no seam appears where a crack stops
+      if (Rt !== (L + 1) % nR) continue;
+      const ef = Math.min(1, (w.lens[L]! - rr) / (0.2 * w.lens[L]!), (w.lens[Rt]! - rr) / (0.2 * w.lens[Rt]!));
+      const zone = Math.min(1, Math.max(0, (d - 0.9) / 0.5));
+      const fall = Math.max(0, ef) * zone * (1 - 0.5 * Math.min(1, rr / w.R));
+      if (fall <= 0) continue;
+      let ring = 0;
+      for (const c of w.chords[L]!) if (crosses(w.cx, w.cy, x, y, c.A, c.m) || crosses(w.cx, w.cy, x, y, c.m, c.B)) ring++;
+      const cell = L * 32 + ring;
+      // per-pane offset, twist and brightness, computed once per pane
+      const ci = cell * 5;
+      if (Number.isNaN(w.pane[ci]!)) {
+        const phi = (hash(cell, w.seed + 2) - 0.5) * 2 * rotMax;
+        w.pane[ci] = (hash(cell, w.seed) - 0.5) * 2 * shiftMax;
+        w.pane[ci + 1] = (hash(cell, w.seed + 1) - 0.5) * 2 * shiftMax;
+        w.pane[ci + 2] = Math.cos(phi);
+        w.pane[ci + 3] = Math.sin(phi);
+        w.pane[ci + 4] = hash(cell, w.seed + 3) - 0.5;
+      }
+      const ox = w.pane[ci]!, oy = w.pane[ci + 1]!, cs = w.pane[ci + 2]!, sn = w.pane[ci + 3]!;
+      const sx = refl(x + (ox + vx * cs - vy * sn - vx) * fall - canvas.x0, cw);
+      const sy = refl(y + (oy + vx * sn + vy * cs - vy) * fall - canvas.y0, ch);
+      const bri = 1 + w.pane[ci + 4]! * (0.08 + 0.14 * g) * fall;
+      const q = k * 4, sq = (sy * cw + sx) * 4;
+      for (let c = 0; c < 3; c++) o.data[q + c] = src.data[sq + c]! * bri;
+    }
+  }
+
+  // cracks: very soft shadow, faint sheen, bright core that lightens what is under it
+  const shadow = new Uint8Array(cw * ch), core = new Uint8Array(cw * ch), glow = new Uint8Array(cw * ch);
+  const hard = 0.2 + 0.25 * g;
+  const drng = new Rng(webs[0]!.seed ^ 0x5bd1e995);
+  for (const st of strokes) {
+    strokeInto(shadow, cw, ch, canvas.x0, canvas.y0, st, hard, 1.0, 0.07 + 0.13 * g, 0.7 * px, 0.7 * px);
+    strokeInto(glow, cw, ch, canvas.x0, canvas.y0, st, hard, 3 + 2 * g, 0.04 + 0.1 * g, 0, 0);
+    strokeInto(core, cw, ch, canvas.x0, canvas.y0, st, hard, 1, 1, 0, 0);
+  }
+  // glass dust around each impact
+  for (const w of webs) {
+    const n = Math.round(Math.min(2500, (900 * (w.S / 200)) * (0.5 + a.mirrorShatter)));
+    for (let i = 0; i < n; i++) {
+      const t = drng.random() * TAU, q = Math.pow(drng.random(), 2.2) * w.S * 2.2;
+      const x = w.cx + Math.cos(t) * q * (w.rx / w.S), y = w.cy + Math.sin(t) * q * (w.ry / w.S);
+      const rad = drng.random() < 0.1 ? 1.5 * px : 0.7 * px;
+      strokeInto(core, cw, ch, canvas.x0, canvas.y0, { pts: [{ x, y }, { x: x + 0.01, y }], w0: rad * 2, w1: rad * 2, a: 0.6 + 0.4 * drng.random() }, 1, 1, 1, 0, 0);
+    }
+  }
+  for (let k = 0; k < cw * ch; k++) {
+    const sh = shadow[k]! / 255, gl = glow[k]! / 255, co = core[k]! / 255;
+    if (sh === 0 && gl === 0 && co === 0) continue;
+    const q = k * 4;
+    for (let c = 0; c < 3; c++) {
+      let v = o.data[q + c]! * (1 - sh);
+      v = v + (255 - v) * gl;
+      v = v + (255 - v) * co * 0.7;
+      o.data[q + c] = v;
+    }
+  }
+  // dark hole at each impact, size from Missing
+  for (const w of webs) {
+    const hr = Math.min(w.rx, w.ry) * (0.06 + 0.16 * a.mirrorMissing);
+    for (let y = Math.floor(w.cy - hr * 1.5); y <= w.cy + hr * 1.5; y++)
+      for (let x = Math.floor(w.cx - hr * 1.5); x <= w.cx + hr * 1.5; x++) {
+        if (x < canvas.x0 || y < canvas.y0 || x >= canvas.x1 || y >= canvas.y1) continue;
+        const edge = hr * (0.7 + 0.6 * valueNoise(Math.atan2(y - w.cy, x - w.cx) * 2 + 9, 1, w.seed));
+        const dd = Math.hypot(x - w.cx, y - w.cy);
+        if (dd >= edge) continue;
+        const q = ((y - canvas.y0) * cw + (x - canvas.x0)) * 4, t = Math.min(1, (edge - dd) / 2);
+        for (let c = 0; c < 3; c++) o.data[q + c] = o.data[q + c]! * (1 - t) + 16 * t;
+      }
+  }
+  pasteImg(out, o, canvas.x0, canvas.y0);
+}
