@@ -42,7 +42,7 @@ function prep(src: Img, regions: RectRegion[], reach: number) {
   const a = settings(reach).analog!;
   const canvas = mirrorCanvas(impacts, reach, W, H);
   const seed = hashSeed(4, regions[0]!.id);
-  const { labels, shards } = buildLabels(impacts, canvas, reach, a.mirrorShatter!, W, H, new Rng(seed));
+  const { labels, shards } = buildLabels(impacts, canvas, reach, a.mirrorShatter!, W, H, impacts.map((_, k) => hashSeed(seed, k)));
   return { base, canvas, labels, shards, impacts, a, seed };
 }
 
