@@ -32,7 +32,7 @@ function run(src: Img, a: AnalogSettings, region: RectRegion = BOX) {
   const canvas = mirrorCanvas(impacts, reach, src.width, src.height);
   const srcCrop = cropImg(src, canvas);
   const o = cropImg(src, canvas);
-  const { labels, shards } = buildLabels(impacts, canvas, reach, shatter, src.width, src.height, new Rng(11));
+  const { labels, shards } = buildLabels(impacts, canvas, reach, shatter, src.width, src.height, impacts.map((_, i) => 11 + i));
   renderMirror(o, labels, shards, impacts, canvas, a, new Rng(12));
   return { src, srcCrop, o, labels, shards, impacts, canvas, region };
 }
