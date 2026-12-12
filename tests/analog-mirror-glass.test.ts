@@ -23,15 +23,24 @@ describe('mirror glass', () => {
     expect(far).toEqual({ x0: 0, y0: 0, x1: 2000, y1: 2000 });
   });
 
+  it('sanitize keeps material to plastic or glass', async () => {
+    const { sanitizeAnalog } = await import('../src/analog/apply.ts');
+    expect(sanitizeAnalog({ mirrorMaterial: 0.7 }).mirrorMaterial).toBe(1);
+    expect(sanitizeAnalog({ mirrorMaterial: 'glass' }).mirrorMaterial).toBe(0);
+  });
+
   it('more Missing shows more dark backing', () => {
     expect(darkCount(S({ mirrorMissing: 1 }))).toBeGreaterThan(darkCount(S({ mirrorMissing: 0 })) * 1.5);
   });
 
-  it('glass moves the photo more than plastic outside the crush', () => {
-    const diff = (reach: number): number => {
-      const d = renderAll(src, [BOX], S({ mirrorReach: reach })).image.data;
+  it('glass moves the photo more than plastic outside the crush (same Reach)', () => {
+    const diff = (material: number): number => {
+      // smooth stripes: a small shift barely registers, a big one does
+      const st = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+      for (let i = 0; i < W * H; i++) { const v = 128 + 100 * Math.sin(((i % W) + Math.floor(i / W)) / 20); st.data.set([v, v, v, 255], i * 4); }
+      const d = renderAll(st, [BOX], S({ mirrorReach: 1, mirrorMaterial: material })).image.data;
       let t = 0;
-      for (let y = 0; y < 120; y++) for (let x = 0; x < 640; x++) t += Math.abs(d[(y * W + x) * 4]! - src.data[(y * W + x) * 4]!);
+      for (let y = 0; y < 120; y++) for (let x = 0; x < 640; x++) t += Math.abs(d[(y * W + x) * 4]! - st.data[(y * W + x) * 4]!);
       return t;
     };
     expect(diff(1)).toBeGreaterThan(diff(0) * 3);

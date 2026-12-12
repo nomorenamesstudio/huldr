@@ -28,6 +28,7 @@ export function sanitizeAnalog(a: unknown): AnalogSettings {
     mirrorReach: num('mirrorReach'),
     mirrorMissing: num('mirrorMissing'),
     mirrorShatter: num('mirrorShatter'),
+    mirrorMaterial: Math.round(num('mirrorMaterial')), // plastic or glass, nothing between
   };
 }
 

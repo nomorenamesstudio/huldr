@@ -235,6 +235,17 @@ export function mountLook(
   // s.analog is re-read everywhere: reset() swaps in a fresh copy
   // no Backdrop row: holes are always Dark (owner, 2026-11-30; 0.2 drops the engine option entirely)
 
+  // Mirror material: glass panes shift a lot and crack hard, plastic barely moves
+  const material = seg('Material', [['plastic', 'Plastic'], ['glass', 'Glass']] as const, (v) => {
+    (s.analog ??= { ...ANALOG_DEFAULTS }).mirrorMaterial = v === 'glass' ? 1 : 0;
+    material.set(v);
+    opts.onChange(true);
+  });
+  const readMaterial = (): 'plastic' | 'glass' => (s.analog?.mirrorMaterial === 1 ? 'glass' : 'plastic');
+  material.set(readMaterial());
+  syncers.push(() => material.set(readMaterial()));
+  analogRows.push({ el: material.r, fx: ['mirror'] });
+
   for (const spec of ANALOG_SLIDERS) {
     const id = `look-analog-${spec.key}`;
     const r = row(`<div class="lab"><label for="${id}">${spec.label}</label><span class="val"></span></div>

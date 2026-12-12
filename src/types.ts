@@ -14,8 +14,8 @@ export type AnalogEffect = 'burn' | 'tear' | 'scratch' | 'mirror';
 // numbers are 0..1 sliders, one value per effect shared by all boxes with it;
 // scratchSpread/mirror* optional so existing AnalogSettings literals type-check (missing = ANALOG_DEFAULTS)
 // holes always show the single DARK colour (owner, 0.2): no backdrop setting
-export type AnalogSettings = { burnSize: number; burnRim: number; tearRough: number; scratchViolence: number; scratchWidth: number; scratchSpread?: number; tearPaper?: number; mirrorReach?: number; mirrorMissing?: number; mirrorShatter?: number };
-export const ANALOG_DEFAULTS: AnalogSettings = { burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5, mirrorReach: 0.2, mirrorMissing: 0.15, mirrorShatter: 0.5 };
+export type AnalogSettings = { burnSize: number; burnRim: number; tearRough: number; scratchViolence: number; scratchWidth: number; scratchSpread?: number; tearPaper?: number; mirrorReach?: number; mirrorMissing?: number; mirrorShatter?: number; mirrorMaterial?: number }; // mirrorMaterial: 0 plastic, 1 glass
+export const ANALOG_DEFAULTS: AnalogSettings = { burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5, mirrorReach: 0.2, mirrorMissing: 0.15, mirrorShatter: 0.5, mirrorMaterial: 0 };
 
 export type Settings = {
   intensity: number;
