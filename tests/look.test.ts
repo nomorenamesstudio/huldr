@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANALOG_SLIDERS, clampSetting, resetLook, SLIDERS, type AnalogSliderSpec, type SliderSpec } from '../src/ui/look.ts';
+import { ANALOG_EFFECTS, ANALOG_SLIDERS, clampSetting, resetLook, SLIDERS, type AnalogSliderSpec, type SliderSpec } from '../src/ui/look.ts';
 import { ANALOG_DEFAULTS, DEFAULTS, type Settings } from '../src/types.ts';
 
 const QUALITY_SPEC = { min: 70, max: 100, step: 1, default: 92 };
@@ -61,7 +61,7 @@ describe('clampSetting', () => {
 
 
 describe('ANALOG_SLIDERS', () => {
-  it('has the six sliders with plain labels and 0..1 ranges', () => {
+  it('has the sliders with plain labels and 0..1 ranges', () => {
     expect(ANALOG_SLIDERS.map((s) => [s.key, s.label, s.group])).toEqual([
       ['burnSize', 'Spread', 'burn'],
       ['burnRim', 'Rim', 'burn'],
@@ -70,10 +70,13 @@ describe('ANALOG_SLIDERS', () => {
       ['scratchSpread', 'Spread', 'scratch'],
       ['scratchViolence', 'Violence', 'scratch'],
       ['scratchWidth', 'Stroke width', 'scratch'],
+      ['mirrorReach', 'Reach', 'mirror'],
+      ['mirrorMissing', 'Missing', 'mirror'],
+      ['mirrorShatter', 'Shatter', 'mirror'],
     ]);
     for (const s of ANALOG_SLIDERS as AnalogSliderSpec[]) {
       expect(s).toMatchObject({ min: 0, max: 1, step: 0.05 });
-      expect(ANALOG_DEFAULTS[s.key]).toBe(s.default); // Scratch Spread ships at 0.35, the rest at 0.5
+      expect(ANALOG_DEFAULTS[s.key]).toBe(s.default); // Scratch Spread ships at 0.35, Mirror at 0.2 / 0.15 / 0.5, the rest at 0.5
     }
   });
 
@@ -81,6 +84,35 @@ describe('ANALOG_SLIDERS', () => {
     for (const spec of ANALOG_SLIDERS) {
       expect(clampSetting(spec, ANALOG_DEFAULTS[spec.key] ?? spec.default)).toBe(ANALOG_DEFAULTS[spec.key]);
     }
+  });
+});
+
+describe('Mirror in Look', () => {
+  it('the Effect segment has four options, Mirror last', () => {
+    expect(ANALOG_EFFECTS.map(([v, text]) => [v, text])).toEqual([
+      ['burn', 'Burn'],
+      ['tear', 'Tear'],
+      ['scratch', 'Scratch'],
+      ['mirror', 'Mirror'],
+    ]);
+  });
+
+  it('selecting Mirror shows exactly Reach, Missing and Shatter, in that order', () => {
+    expect(ANALOG_SLIDERS.filter((s) => s.group === 'mirror').map((s) => s.label)).toEqual(['Reach', 'Missing', 'Shatter']);
+  });
+
+  it('mirror sliders default to 0.2, 0.15 and 0.5', () => {
+    expect(ANALOG_SLIDERS.filter((s) => s.group === 'mirror').map((s) => s.default)).toEqual([0.2, 0.15, 0.5]);
+    expect([ANALOG_DEFAULTS.mirrorReach, ANALOG_DEFAULTS.mirrorMissing, ANALOG_DEFAULTS.mirrorShatter]).toEqual([0.2, 0.15, 0.5]);
+  });
+
+  it('clampSetting snaps a mirror spec to 0.05', () => {
+    const reach = ANALOG_SLIDERS.find((s) => s.key === 'mirrorReach')!;
+    expect(clampSetting(reach, 0.23)).toBe(0.25);
+    expect(clampSetting(reach, 0.22)).toBe(0.2);
+    expect(clampSetting(reach, -1)).toBe(0);
+    expect(clampSetting(reach, 2)).toBe(1);
+    expect(clampSetting(reach, NaN)).toBe(0.2);
   });
 });
 

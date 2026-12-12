@@ -4,6 +4,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-12 Feature: Mirror, a broken-mirror censor style with Reach, Missing and Shatter.
 - 2026-12-05 Feature: `?debug` adds a "copy scene" button that copies the drawn boxes, strokes, settings and seeds as JSON, to replay the same scene in another build.
 
 ## 0.2.2 (2026-12-05)

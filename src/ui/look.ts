@@ -17,7 +17,15 @@ export const SLIDERS: SliderSpec[] = [
 
 export type AnalogSliderSpec = { key: keyof AnalogSettings; label: string; group: AnalogEffect; min: number; max: number; step: number; default: number };
 
-/** Analog sliders: one value per effect shared by all boxes, 0..1 step 0.05, default 0.5 except Scratch Spread (0.35). */
+/** The analog Effect segment's options, in display order. */
+export const ANALOG_EFFECTS: readonly (readonly [AnalogEffect, string, string?])[] = [
+  ['burn', 'Burn', ICON.flame],
+  ['tear', 'Tear', ICON.tear],
+  ['scratch', 'Scratch', ICON.scratch],
+  ['mirror', 'Mirror', ICON.mirror],
+];
+
+/** Analog sliders: one value per effect shared by all boxes, 0..1 step 0.05, default 0.5 except Scratch Spread (0.35) and Mirror (0.2 / 0.15 / 0.5). */
 export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
   { key: 'burnSize', label: 'Spread', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'burnRim', label: 'Rim', group: 'burn', min: 0, max: 1, step: 0.05, default: 0.5 },
@@ -26,6 +34,9 @@ export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
   { key: 'scratchSpread', label: 'Spread', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.35 },
   { key: 'scratchViolence', label: 'Violence', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'scratchWidth', label: 'Stroke width', group: 'scratch', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'mirrorReach', label: 'Reach', group: 'mirror', min: 0, max: 1, step: 0.05, default: 0.2 },
+  { key: 'mirrorMissing', label: 'Missing', group: 'mirror', min: 0, max: 1, step: 0.05, default: 0.15 },
+  { key: 'mirrorShatter', label: 'Shatter', group: 'mirror', min: 0, max: 1, step: 0.05, default: 0.5 },
 ];
 
 /** Restore every per-photo Look setting to defaults; a fresh ANALOG copy is never shared. */
@@ -137,7 +148,7 @@ export function mountLook(
   });
 
   // Analog: the effect for every box, then only that effect's settings
-  const fxSeg = seg('Effect', [['burn', 'Burn', ICON.flame], ['tear', 'Tear', ICON.tear], ['scratch', 'Scratch', ICON.scratch]] as const, (v) => {
+  const fxSeg = seg('Effect', ANALOG_EFFECTS, (v) => {
     effect = v;
     fxSeg.set(v);
     setAnalogMode(true);
