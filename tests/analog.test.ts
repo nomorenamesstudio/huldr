@@ -69,14 +69,14 @@ function expectDetailIndependent(source: Img, regions: Region[], perturb: (img: 
 // analog settings combos: every slider at {0,1} (plan matrix, Dark only)
 const ANALOG: { a: AnalogSettings; label: string }[] = [];
 ANALOG.push({ a: { ...ANALOG_DEFAULTS }, label: 'defaults' });
-for (const key of ['burnSize', 'burnRim', 'tearRough', 'tearPaper', 'scratchViolence', 'scratchWidth', 'scratchSpread'] as const)
+for (const key of ['burnSize', 'burnRim', 'tearRough', 'tearPaper', 'scratchViolence', 'scratchWidth', 'scratchSpread', 'mirrorReach', 'mirrorMissing', 'mirrorShatter'] as const)
   for (const v of [0, 1] as const) ANALOG.push({ a: { ...ANALOG_DEFAULTS, [key]: v }, label: `${key} ${v}` });
 
 // matrix M = effect × seed × region × analog combo (plan Task 1 Step 6);
 // the effect branches are empty until Tasks 3-5, so this harness runs now and
 // keeps guarding each effect as it lands
 const M: { effect: AnalogEffect; seed: number; region: Region; a: AnalogSettings; label: string }[] = [];
-for (const effect of ['burn', 'tear', 'scratch'] as const)
+for (const effect of ['burn', 'tear', 'scratch', 'mirror'] as const)
   for (const seed of [1, 2, 3])
     for (const region of [RECT, BRUSH] as const)
       for (const { a, label } of ANALOG)
@@ -114,7 +114,7 @@ describe('renderAll analog matrix', () => {
   it('1000 seeds never throw (analog, each effect)', () => {
     const src = noisyImg(96, 64, 3);
     const region: RectRegion = { id: 1, kind: 'rect', x: 16, y: 16, w: 48, h: 32 };
-    for (const effect of ['burn', 'tear', 'scratch'] as const)
+    for (const effect of ['burn', 'tear', 'scratch', 'mirror'] as const)
       for (let seed = 0; seed < 1000; seed++) {
         const r = renderAll(src, [{ ...region, analog: effect }], { ...DEFAULTS, technique: 'analog', seed });
         expect(r.image.width).toBe(96);
@@ -136,7 +136,7 @@ describe('renderAll analog matrix', () => {
 describe('analog fuzz', () => {
   /** Random rect (may hang past the edges) or random brush blob, with a random effect. */
   function randomRegion(rng: Rng, Wf: number, Hf: number): Region {
-    const effect = (['burn', 'tear', 'scratch'] as const)[rng.randrange(3)];
+    const effect = (['burn', 'tear', 'scratch', 'mirror'] as const)[rng.randrange(4)];
     if (rng.random() < 0.5) {
       return {
         id: 1,

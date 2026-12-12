@@ -144,7 +144,7 @@ export function mountLook(
     opts.onEffect?.(v);
   });
   fxSeg.set(effect);
-  syncers.push(() => fxSeg.set(effect));
+  syncers.push(() => fxSeg.set(effect as 'burn' | 'tear' | 'scratch')); // Task 5 adds mirror to this row
   analogRows.push({ el: fxSeg.r, fx: null });
 
   for (const spec of SLIDERS) {

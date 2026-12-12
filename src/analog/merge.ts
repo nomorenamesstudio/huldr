@@ -66,6 +66,7 @@ export function mergeTouching(regions: Region[], W: number, H: number): Region[]
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i]!, b = items[j]!;
       if (!a.m || !b.m || effectOf(a.r) !== effectOf(b.r)) continue;
+      if (effectOf(a.r) === 'mirror') continue; // Mirror keeps every box its own web (design: Several impacts)
       const gap = effectOf(a.r) !== 'burn' && a.box && b.box ? bridge(a.box, b.box) : null; // Burn's holes already blend, so only real contact merges it
       if (gap) bridges.push({ i, box: gap });
       const join = gap !== null || touches(a.m, b.m, cols, rows);
