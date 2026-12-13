@@ -25,9 +25,6 @@ const WOBBLE_Y = 0.022; // sway frequency down y
 const WOBBLE_FINE = 2.5; // px of fine sway at Wobble 1
 const DRIFT_MAX = 4; // max per-channel tint of a moved strand
 const DRIFT_SPAN = 1; // travel, in box heights, for the tint to reach full strength
-const TIP_ROUND = 0.8; // how far the strand edges finish above its centre, in strand widths
-const TIP_BULB_X = 0.7; // droplet radius across, in strand widths
-const TIP_BULB_Y = 0.9; // droplet radius down, in strand widths
 const TOP_FADE = 24; // px of Reach zone that blend into the untouched photo above
 const PHASE_OFF = 14; // px of per-strand source-row offset (visible bands on smooth sources)
 
@@ -137,7 +134,6 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
   const driftG = new Int8Array(w);
   const driftB = new Int8Array(w);
   const phaseOff = new Int16Array(w);
-  const strands: { x0: number; x1: number; base: number; dr: number; dg: number; db: number; depth: number }[] = [];
   const strandRng = new Rng(seed ^ 0x9e3779b9);
   const dripRange = c.h * (DRIP_MIN + DRIP_SPAN * m.drip);
   for (let x = 0; x < w; ) {
@@ -149,14 +145,10 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     const db = strandRng.randint(-DRIFT_MAX, DRIFT_MAX);
     const off = strandRng.randint(0, PHASE_OFF);
     const startOff = lift > 0 ? strandRng.randint(0, Math.min(28, lift)) : 0;
-    const cap = Math.max(1, Math.round(width * TIP_ROUND));
-    const cx = (x + x + width - 1) >> 1;
-    strands.push({ x0: x, x1: x + width, base: Math.min(H, bottom[cx] + depth), dr, dg, db, depth });
     for (let xx = x; xx < x + width; xx++) {
       if (!active[xx]) continue;
-      const r = xx - x;
-      const tip = Math.round(cap * (1 - Math.sin((Math.PI * (r + 0.5)) / width)));
-      front[xx] = Math.min(H, Math.max(bottom[xx] + 1, bottom[xx] + depth - tip));
+      // flat-cut strand ends: a mosh column stops square, it doesn't bead like paint (owner)
+      front[xx] = Math.min(H, Math.max(bottom[xx] + 1, bottom[xx] + depth));
       start[xx] = Math.min(top[xx], zoneTop[xx] + startOff);
       driftR[xx] = dr;
       driftG[xx] = dg;
@@ -265,53 +257,7 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     }
   }
 
-  // 7. a droplet bulb at each long strand's tip: the cue that reads as paint
-  //    rather than a sliced column. Sources stay the snapshot's wiped/photo pixels.
-  let maxY = maxFront;
-  for (const st of strands) {
-    const width = st.x1 - st.x0;
-    const depth = st.depth;
-    if (depth < 6 || st.base >= H) continue;
-    const cx = (st.x0 + st.x1 - 1) >> 1;
-    if (!active[cx]) continue;
-    const fc = front[cx];
-    const by = fc - 1;
-    const rx = Math.max(1, Math.round(width * TIP_BULB_X));
-    const ry = Math.max(1, Math.round(width * TIP_BULB_Y));
-    const stc = start[cx];
-    const bc = bottom[cx];
-    const tip = Math.min(bc - 1, stc + (fc - 1 - stc) * k[cx] + phase[cx]);
-    const syi = Math.max(stc, Math.min(bc - 1, Math.floor(tip)));
-    const wob = Math.round(
-      (valueNoise((c.core.x0 + cx) * WOBBLE_X, by * WOBBLE_Y, seedW) * 2 - 1) * m.wobble * WOBBLE_PX +
-        (valueNoise((c.core.x0 + cx) * 0.37, by * 0.13, seedW2) * 2 - 1) * m.wobble * WOBBLE_FINE,
-    );
-    const sxBase = c.core.x0 + cx + wob;
-    const travel = Math.min(1, Math.max(0, (fc - 1 - tip) * driftScale));
-    for (let yy = -ry; yy <= ry; yy++) {
-      const yyN = (yy + ry + 1) / (2 * ry + 2);
-      for (let xx = -rx; xx <= rx; xx++) {
-        if ((xx * xx) / ((rx + 0.5) * (rx + 0.5)) + (yy * yy) / ((ry + 0.5) * (ry + 0.5)) > 1) continue;
-        const px = cx + xx;
-        if (px < 0 || px >= w || !active[px]) continue;
-        const py = by + yy;
-        if (py < 0 || py >= H) continue;
-        let sx = sxBase + xx;
-        if (sx < br.x0) sx = br.x0;
-        else if (sx >= br.x1) sx = br.x1 - 1;
-        const si = ((syi - br.y0) * bw + (sx - br.x0)) * 4;
-        const di = (py * W + c.core.x0 + px) * 4;
-        const tint = 0.4 + 0.6 * travel;
-        const shade = Math.round(7 * yyN);
-        data[di] = src[si] + Math.round(st.dr * tint) - shade;
-        data[di + 1] = src[si + 1] + Math.round(st.dg * tint) - shade;
-        data[di + 2] = src[si + 2] + Math.round(st.db * tint) - shade;
-        data[di + 3] = src[si + 3];
-      }
-    }
-    if (by + ry + 1 > maxY) maxY = by + ry + 1;
-  }
-  if (maxY > H) maxY = H;
+  const maxY = Math.min(H, maxFront);
 
   return { x0: c.core.x0, y0: minTop, x1: c.core.x1, y1: maxY };
 }
