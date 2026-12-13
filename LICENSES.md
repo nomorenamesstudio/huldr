@@ -17,7 +17,7 @@ Bundled third-party files keep their own licenses:
 
 ## Example photos (public/examples/)
 
-Example photos for the start screen, README screenshots and manual testing. They are **not** covered by the MIT licence. Each was resized (long side ≤ 2400 px) and re-saved as JPEG with no EXIF/ICC/XMP; thumbnails in `public/examples/thumbs/` are square crops of the same photos. Downloaded 2026-11-29.
+Example photos for the start screen (three shown at random), README screenshots and manual testing. They are **not** covered by the MIT licence. Each was resized (long side ≤ 2400 px) and re-saved as JPEG with no EXIF/ICC/XMP; thumbnails in `public/examples/thumbs/` are square crops of the same photos. Downloaded 2026-11-29; the five sample photos below were added as examples on 2026-12-13.
 
 - **woman-curls.jpg**: "A woman with an afro is looking at the camera" by Good Faces on Unsplash. Unsplash License (free use, modification and redistribution; no selling unaltered copies, no compiling into a competing service). https://unsplash.com/photos/xmSWVeGEnJw
 - **woman-mono.jpg**: "Grayscale photo of woman wearing necklace and top" by Rachel McDermott on Unsplash. Unsplash License (as above). https://unsplash.com/photos/0fN7Fxv1eWA
@@ -25,7 +25,7 @@ Example photos for the start screen, README screenshots and manual testing. They
 
 ## Sample photos (docs/images/samples/)
 
-Sample photos for the README and release screenshots. They are **not** covered by the MIT licence and are not shipped with the app. Each was resized (long side ≤ 2400 px) and re-saved as JPEG with no EXIF/ICC/XMP. Downloaded 2026-11-30.
+Sample photos for the README and release screenshots. They are **not** covered by the MIT licence. Since 2026-12-13 they also ship with the app as examples (copies in `public/examples/`). Each was resized (long side ≤ 2400 px) and re-saved as JPEG with no EXIF/ICC/XMP. Downloaded 2026-11-30.
 
 - **pink-wall.jpg**: "Woman staring directly at camera near pink wall" by Jimmy Fermin on Unsplash. Unsplash License (as above). https://unsplash.com/photos/bqe0J0b26RQ
 - **black-top.jpg**: "Woman in black scoop neck shirt" by Filipp Romanovski on Unsplash. Unsplash License (as above). https://unsplash.com/photos/CGKYNN3uuVo

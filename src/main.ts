@@ -2,7 +2,7 @@ import './style.css';
 import type { Rect } from './img.ts';
 import type { FromWorker } from './protocol.ts';
 import { detectAvailable, detectEyes, scaleBoxes } from './detect/faces.ts';
-import { EXAMPLES } from './examples.ts';
+import { EXAMPLES, pickExamples } from './examples.ts';
 import { registerSW } from './sw-register.ts';
 import { ANALOG_DEFAULTS, DEFAULTS, type AnalogEffect, type Region, type Settings } from './types.ts';
 import { mountBoxBar } from './ui/boxbar.ts';
@@ -91,8 +91,9 @@ const editor = $('editor');
 const stage = $('stage');
 const fileInput = $('file') as HTMLInputElement;
 const thumbs = document.querySelector('#examples .thumbs')!;
-$('examples').hidden = EXAMPLES.length === 0;
-for (const ex of EXAMPLES.slice(0, 3)) {
+const shown = pickExamples(EXAMPLES, 3);
+$('examples').hidden = shown.length === 0;
+for (const ex of shown) {
   const fig = document.createElement('figure');
   fig.className = 'example';
   const b = document.createElement('button');
@@ -111,7 +112,7 @@ for (const ex of EXAMPLES.slice(0, 3)) {
 // photo credits, right under the example thumbnails
 const credits = $('photo-credits');
 credits.append('Example photos by ');
-EXAMPLES.slice(0, 3).forEach((ex, i, all) => {
+shown.forEach((ex, i, all) => {
   const a = document.createElement('a');
   a.href = ex.url;
   a.target = '_blank';
