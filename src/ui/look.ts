@@ -1,4 +1,4 @@
-import { ANALOG_DEFAULTS, blockScale, DEFAULTS, type AnalogEffect, type AnalogSettings, type BlockSize, type Settings } from '../types.ts';
+import { ANALOG_DEFAULTS, ASCII_DEFAULTS, blockScale, DEFAULTS, DITHER_DEFAULTS, MELT_DEFAULTS, type AnalogEffect, type AnalogSettings, type BlockSize, type DigitalEffect, type MeltSettings, type Settings } from '../types.ts';
 import { ICON } from './icons.ts';
 import { dragBodyToClose, dragToClose } from './sheetdrag.ts';
 
@@ -39,9 +39,56 @@ export const ANALOG_SLIDERS: AnalogSliderSpec[] = [
   { key: 'mirrorShatter', label: 'Shatter', group: 'mirror', min: 0, max: 1, step: 0.05, default: 0.5 },
 ];
 
+/** Melt sliders: one value per photo, 0..1 step 0.05. */
+export const MELT_SLIDERS: { key: keyof MeltSettings; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
+  { key: 'reach', label: 'Reach', min: 0, max: 1, step: 0.05, default: 0.35 },
+  { key: 'drip', label: 'Drip', min: 0, max: 1, step: 0.05, default: 0.5 },
+  { key: 'wobble', label: 'Wobble', min: 0, max: 1, step: 0.05, default: 0.3 },
+  { key: 'taper', label: 'Taper', min: 0, max: 1, step: 0.05, default: 0 },
+  { key: 'sort', label: 'Sort', min: 0, max: 1, step: 0.05, default: 0 },
+];
+
+/** The Digital Effect segment's options, in display order. */
+export const DIGITAL_EFFECTS: readonly (readonly [DigitalEffect, string])[] = [
+  ['glitch', 'Glitch'],
+  ['melt', 'Melt'],
+  ['dither', 'Dither'],
+  ['ascii', 'ASCII'],
+];
+
+/** Dither sliders: one value per photo, 0..1 step 0.05. */
+export const DITHER_SLIDERS: { key: 'size' | 'overflow' | 'shape' | 'ragged'; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
+  { key: 'size', label: 'Size', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.size },
+  { key: 'overflow', label: 'Overflow', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.overflow },
+  { key: 'shape', label: 'Shape', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.shape },
+  { key: 'ragged', label: 'Ragged', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.ragged },
+];
+
+/** ASCII sliders: one value per photo, 0..1 step 0.05. */
+export const ASCII_SLIDERS: { key: 'size' | 'overflow' | 'shape' | 'ragged'; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
+  { key: 'size', label: 'Size', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.size },
+  { key: 'overflow', label: 'Overflow', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.overflow },
+  { key: 'shape', label: 'Shape', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.shape },
+  { key: 'ragged', label: 'Ragged', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.ragged },
+];
+
+/** One discrete row: the settings key it writes, its label and the options in display order. */
+type SegRow<K extends string> = { key: K; label: string; items: readonly (readonly [string, string])[] };
+
+export const DITHER_SEGS: readonly SegRow<'palette' | 'pattern'>[] = [
+  { key: 'palette', label: 'Palette', items: [['bw', 'B&W'], ['4', '4 colours'], ['8', '8 colours']] },
+  { key: 'pattern', label: 'Pattern', items: [['grid', 'Grid'], ['diffuse', 'Diffuse']] },
+];
+
+export const ASCII_SEGS: readonly SegRow<'ink' | 'ground' | 'chars'>[] = [
+  { key: 'ink', label: 'Ink', items: [['light', 'Light'], ['colour', 'Colour']] },
+  { key: 'ground', label: 'Ground', items: [['black', 'Black'], ['photo', 'Photo']] },
+  { key: 'chars', label: 'Characters', items: [['symbols', 'Symbols'], ['numbers', 'Numbers'], ['binary', 'Binary'], ['kana', 'Kana']] },
+];
+
 /** Restore every per-photo Look setting to defaults; a fresh ANALOG copy is never shared. */
 export function resetLook(s: Settings): void {
-  Object.assign(s, { ...DEFAULTS, analog: { ...ANALOG_DEFAULTS }, seed: Math.floor(Math.random() * 2 ** 31) });
+  Object.assign(s, { ...DEFAULTS, analog: { ...ANALOG_DEFAULTS }, melt: { ...MELT_DEFAULTS }, dither: { ...DITHER_DEFAULTS }, ascii: { ...ASCII_DEFAULTS }, seed: Math.floor(Math.random() * 2 ** 31) });
 }
 
 /** Clamp to [min,max] and snap to the step grid anchored at min. NaN falls back to the default. */
@@ -77,7 +124,7 @@ export type Look = { setImage(W: number, H: number): void; reset(): void; open()
 export function mountLook(
   host: HTMLElement,
   s: Settings,
-  opts: { onChange(final: boolean): void; onShuffleAll(): void; onOpenChange(open: boolean): void; onTechnique?(t: 'glitch' | 'analog'): void; onEffect?(e: AnalogEffect): void },
+  opts: { onChange(final: boolean): void; onShuffleAll(): void; onOpenChange(open: boolean): void; onTechnique?(t: 'glitch' | 'analog'): void; onEffect?(e: AnalogEffect): void; onDigital?(e: DigitalEffect): void },
 ): Look {
   const scrim = document.createElement('div');
   scrim.className = 'scrim look-scrim';
@@ -105,10 +152,18 @@ export function mountLook(
 
   // optional so existing Settings literals still type-check; missing = glitch / ANALOG_DEFAULTS
   s.technique ??= 'glitch';
+  s.digital ??= 'glitch';
   s.analog = { ...(s.analog ?? ANALOG_DEFAULTS) }; // own copy: slider writes never touch the shared default
+  s.melt = { ...(s.melt ?? MELT_DEFAULTS) };
+  s.dither = { ...(s.dither ?? DITHER_DEFAULTS) };
+  s.ascii = { ...(s.ascii ?? ASCII_DEFAULTS) };
 
   const syncers: (() => void)[] = []; // re-read every control from `s` after a reset
-  const glitchRows: HTMLElement[] = []; // hidden under Analog
+  const glitchRows: HTMLElement[] = []; // Glitch effect only
+  const meltRows: HTMLElement[] = []; // Melt effect only
+  const ditherRows: HTMLElement[] = []; // Dither effect only
+  const asciiRows: HTMLElement[] = []; // ASCII effect only
+  const digitalFxRows: HTMLElement[] = []; // the Digital Effect row
   // shown under Analog; fx = the effects a row belongs to (null: every effect)
   const analogRows: { el: HTMLElement; fx: AnalogEffect[] | null }[] = [];
   let effect: AnalogEffect = 'burn'; // one effect for the whole photo (owner, 2026-11-30)
@@ -129,29 +184,50 @@ export function mountLook(
     return { r, set: (v) => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))) };
   }
 
-  // Technique comes first: Glitch is exactly today's panel, Analog swaps the rows
-  function setAnalogMode(on: boolean): void {
-    for (const r of glitchRows) r.hidden = on;
-    for (const r of analogRows) r.el.hidden = !on || (r.fx !== null && !r.fx.includes(effect));
+  // Technique comes first: Digital is exactly today's panel, Analog swaps the rows
+  function setModes(): void {
+    const analog = s.technique === 'analog';
+    const digital = s.digital ?? 'glitch';
+    for (const r of glitchRows) r.hidden = analog || digital !== 'glitch';
+    for (const r of digitalFxRows) r.hidden = analog;
+    for (const r of meltRows) r.hidden = analog || digital !== 'melt';
+    for (const r of ditherRows) r.hidden = analog || digital !== 'dither';
+    for (const r of asciiRows) r.hidden = analog || digital !== 'ascii';
+    for (const r of analogRows) r.el.hidden = !analog || (r.fx !== null && !r.fx.includes(effect));
   }
-  const technique = seg('Technique', [['glitch', 'Glitch', ICON.glitch], ['analog', 'Analog', ICON.analog]] as const, (v) => {
+  const technique = seg('Technique', [['glitch', 'Digital', ICON.glitch], ['analog', 'Analog', ICON.analog]] as const, (v) => {
     s.technique = v;
     technique.set(v);
-    setAnalogMode(v === 'analog');
+    setModes();
     opts.onTechnique?.(v);
     opts.onChange(true);
   });
   technique.set(s.technique ?? 'glitch');
   syncers.push(() => {
     technique.set(s.technique ?? 'glitch');
-    setAnalogMode(s.technique === 'analog');
+    setModes();
   });
+
+  // Digital: the effect for every box, then only that effect's rows
+  const digitalSeg = seg('Effect', DIGITAL_EFFECTS, (v) => {
+    s.digital = v;
+    digitalSeg.set(v);
+    setModes();
+    opts.onDigital?.(v);
+    opts.onChange(true);
+  });
+  digitalSeg.set(s.digital ?? 'glitch');
+  syncers.push(() => {
+    digitalSeg.set(s.digital ?? 'glitch');
+    setModes();
+  });
+  digitalFxRows.push(digitalSeg.r);
 
   // Analog: the effect for every box, then only that effect's settings
   const fxSeg = seg('Effect', ANALOG_EFFECTS, (v) => {
     effect = v;
     fxSeg.set(v);
-    setAnalogMode(true);
+    setModes();
     opts.onEffect?.(v);
   });
   fxSeg.set(effect);
@@ -181,6 +257,99 @@ export function mountLook(
     glitchRows.push(r);
   }
 
+  for (const spec of MELT_SLIDERS) {
+    const id = `look-melt-${spec.key}`;
+    const r = row(`<div class="lab"><label for="${id}">${spec.label}</label><span class="val"></span></div>
+      <input type="range" id="${id}" min="${spec.min}" max="${spec.max}" step="${spec.step}">`);
+    const input = r.querySelector('input')!;
+    const val = r.querySelector('.val')!;
+    const read = (): number => s.melt?.[spec.key] ?? spec.default;
+    input.value = String(read());
+    val.textContent = String(read());
+    syncers.push(() => {
+      input.value = String(read());
+      val.textContent = String(read());
+    });
+    const write = (final: boolean): void => {
+      (s.melt ??= { ...MELT_DEFAULTS })[spec.key] = clampSetting(spec, Number(input.value));
+      val.textContent = String(read());
+      opts.onChange(final);
+    };
+    input.addEventListener('input', () => write(false));
+    input.addEventListener('change', () => write(true));
+    meltRows.push(r);
+  }
+
+  for (const spec of DITHER_SLIDERS) {
+    const id = `look-dither-${spec.key}`;
+    const r = row(`<div class="lab"><label for="${id}">${spec.label}</label><span class="val"></span></div>
+      <input type="range" id="${id}" min="${spec.min}" max="${spec.max}" step="${spec.step}">`);
+    const input = r.querySelector('input')!;
+    const val = r.querySelector('.val')!;
+    const read = (): number => (s.dither ?? DITHER_DEFAULTS)[spec.key];
+    input.value = String(read());
+    val.textContent = String(read());
+    syncers.push(() => {
+      input.value = String(read());
+      val.textContent = String(read());
+    });
+    const write = (final: boolean): void => {
+      (s.dither ??= { ...DITHER_DEFAULTS })[spec.key] = clampSetting(spec, Number(input.value));
+      val.textContent = String(read());
+      opts.onChange(final);
+    };
+    input.addEventListener('input', () => write(false));
+    input.addEventListener('change', () => write(true));
+    ditherRows.push(r);
+  }
+
+  for (const spec of DITHER_SEGS) {
+    const sg = seg(spec.label, spec.items, (v) => {
+      Object.assign(s.dither ??= { ...DITHER_DEFAULTS }, { [spec.key]: v });
+      sg.set(v);
+      opts.onChange(true);
+    });
+    const read = (): string => (s.dither ?? DITHER_DEFAULTS)[spec.key];
+    sg.set(read());
+    syncers.push(() => sg.set(read()));
+    ditherRows.push(sg.r);
+  }
+
+  for (const spec of ASCII_SLIDERS) {
+    const id = `look-ascii-${spec.key}`;
+    const r = row(`<div class="lab"><label for="${id}">${spec.label}</label><span class="val"></span></div>
+      <input type="range" id="${id}" min="${spec.min}" max="${spec.max}" step="${spec.step}">`);
+    const input = r.querySelector('input')!;
+    const val = r.querySelector('.val')!;
+    const read = (): number => (s.ascii ?? ASCII_DEFAULTS)[spec.key];
+    input.value = String(read());
+    val.textContent = String(read());
+    syncers.push(() => {
+      input.value = String(read());
+      val.textContent = String(read());
+    });
+    const write = (final: boolean): void => {
+      (s.ascii ??= { ...ASCII_DEFAULTS })[spec.key] = clampSetting(spec, Number(input.value));
+      val.textContent = String(read());
+      opts.onChange(final);
+    };
+    input.addEventListener('input', () => write(false));
+    input.addEventListener('change', () => write(true));
+    asciiRows.push(r);
+  }
+
+  for (const spec of ASCII_SEGS) {
+    const sg = seg(spec.label, spec.items, (v) => {
+      Object.assign(s.ascii ??= { ...ASCII_DEFAULTS }, { [spec.key]: v });
+      sg.set(v);
+      opts.onChange(true);
+    });
+    const read = (): string => (s.ascii ?? ASCII_DEFAULTS)[spec.key];
+    sg.set(read());
+    syncers.push(() => sg.set(read()));
+    asciiRows.push(sg.r);
+  }
+
   let W = 0;
   let H = 0;
   // S..XL are shares of the photo's long side (types.ts), so each size looks alike on any photo
@@ -208,7 +377,7 @@ export function mountLook(
     return best;
   }
   syncBlock();
-  glitchRows.push(block.r);
+  glitchRows.push(block.r); // Melt always works in 16 px blocks, so Block size is a Glitch-only row
 
   const colour = seg('Colour', [['auto', 'Auto'], ['colour', 'Colour'], ['mono', 'Mono']] as const, (v) => {
     s.colour = v;
@@ -269,7 +438,7 @@ export function mountLook(
     analogRows.push({ el: r, fx: [spec.group] });
   }
 
-  setAnalogMode(s.technique === 'analog');
+  setModes();
 
   // the seed itself stays internal: people want "a different glitch", not a number
   const vr = row(`<div class="sw"><div class="lab"><span>Variation</span></div>

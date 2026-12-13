@@ -73,7 +73,7 @@ describe('slips', () => {
         }
     }
     expect(changed).toBeGreaterThan(0);
-  });
+  }, 30_000); // ~1.6 s alone, over the 5 s default when the whole suite runs in parallel
 
   it('re-composites G over the core in every rolled band, and only there', () => {
     const cw = 160;

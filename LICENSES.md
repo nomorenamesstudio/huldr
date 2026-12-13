@@ -36,3 +36,7 @@ Sample photos for the README and release screenshots. They are **not** covered b
 ## Fonts (src/assets/fonts/)
 
 - **Geist Sans (variable)** and **Geist Pixel Square**, by Vercel in collaboration with basement.studio. SIL Open Font License 1.1 (full text in `src/assets/fonts/OFL.txt`). Copied from the `geist` 1.9.2 npm package.
+
+## Glyph bitmaps (src/glitch/font.ts)
+
+Digit and katakana glyph bitmaps in `src/glitch/font.ts` are rendered from Noto Sans Mono CJK JP, © Google, SIL Open Font License 1.1.

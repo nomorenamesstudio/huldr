@@ -56,6 +56,9 @@ It also takes `--intensity`, `--bleed`, `--jag`, `--scale` (1–4), `--colour au
 
 huldr uses semver: fixes bump the patch, features the minor, anything that changes how a saved photo looks for the same settings counts as a feature.
 
-1. Every change adds a dated line under `## Unreleased` in `docs/CHANGELOG.md`.
-2. To release, bump `version` in `package.json` (the start screen footer shows it), turn `## Unreleased` into `## X.Y.Z (date)` with a short summary on top, and leave a fresh empty `## Unreleased` above it.
-3. The owner approves the notes. Then push, wait for the Pages deploy, tag `vX.Y.Z` and publish a GitHub release with the same notes.
+Work happens on `dev`; `main` only moves at a release, through a pull request on GitHub. Pushes to `dev` and pull requests run the tests; only `main` deploys.
+
+1. Every change lands on `dev` (feature branches merge into it) and adds a dated line under `## Unreleased` in `docs/CHANGELOG.md`.
+2. To release, on `dev`: bump `version` in `package.json` (the start screen footer shows it), turn `## Unreleased` into `## X.Y.Z (date)` with a short summary on top, and leave a fresh empty `## Unreleased` above it.
+3. The owner approves the notes. Push `dev`, open a pull request `dev` → `main` titled `Release vX.Y.Z` with the notes as its description, and merge it once the checks pass.
+4. Wait for the Pages deploy from `main`, check the live site shows the new version, then tag `vX.Y.Z` on `main` and publish a GitHub release with the same notes.

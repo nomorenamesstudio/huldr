@@ -33,6 +33,25 @@ export function roundBox(b: Box): Box {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/** Screen px a pointer may wander and still count as a tap. */
+export const TAP_PX = 10;
+
+/** A press and release this close together is a tap, not a drag. */
+export function isTap(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) <= TAP_PX;
+}
+
+export type PointerRoute = 'tool' | 'pinch' | 'view';
+
+/**
+ * One pointer on a phone with Look open moves the photo (the view's pan), not the
+ * tool; two fingers always stay with the view's pinch/pan.
+ */
+export function routePointer(lookOpen: boolean, pointerCount: number): PointerRoute {
+  if (pointerCount >= 2) return 'pinch';
+  return lookOpen ? 'view' : 'tool';
+}
+
 /** CSS cursor for a hit-test result. */
 export function cursorFor(h: Handle | null, tool: Tool): string {
   if (tool === 'paint' || tool === 'erase') return 'none';
@@ -51,6 +70,8 @@ export type ToolsHooks = {
   W(): number;
   H(): number;
   tool(): Tool;
+  lookOpen(): boolean; // phones: the Look sheet is open, so one-finger touches pan the photo
+  closeLook(): void; // a tap on the photo closes Look
   changed(final: boolean): void; // a region was added, removed or mutated
   drawn(): void; // the overlay was redrawn (selection bar follows)
   defaultEffect(): AnalogEffect; // effect stamped on newly created boxes (UI state, never sent to the worker)
@@ -90,6 +111,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   let drag: Drag | null = null;
   let hover: Pt | null = null; // last pointer position over the photo (for the brush ring)
   let hoverTouch = false;
+  let lookTap: { id: number; x: number; y: number } | null = null; // a finger panning for Look; a tap closes it
   const activePointers = new Set<number>();
   // which painted areas glow, and since when the glow fades (null = while stroking)
   let glow: { ids: Set<number>; releasedAt: number | null } | null = null;
@@ -457,8 +479,16 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
     if (view.spacePan) return; // Space is held: the left drag pans, no box or stroke starts
     if (hooks.W() === 0 || hooks.H() === 0) return;
     activePointers.add(e.pointerId);
-    if (activePointers.size >= 2) {
+    const route = routePointer(hooks.lookOpen(), activePointers.size);
+    if (route === 'pinch') {
       cancelDrag(); // two fingers: pinch/pan belongs to the view
+      lookTap = null;
+      return;
+    }
+    if (route === 'view') {
+      // Look open on a phone: the view pans; onUp closes Look if this was a tap
+      lookTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      e.preventDefault();
       return;
     }
     const p = view.toImage(e.clientX, e.clientY);
@@ -478,6 +508,7 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   }
 
   function onMove(e: PointerEvent): void {
+    if (lookTap && e.pointerId === lookTap.id) return; // the view pans this finger; no tool hover or stroke
     // Space-drag pans; hover, ring and cursor stand still (an in-flight stroke continues)
     if (view.spacePan && !drag) return;
     const p = view.toImage(e.clientX, e.clientY);
@@ -509,6 +540,13 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   function onUp(e: PointerEvent): void {
     activePointers.delete(e.pointerId);
     releaseCapture(e.pointerId);
+    if (lookTap) {
+      if (e.pointerId !== lookTap.id) return; // the other finger of a pinch
+      const t = lookTap;
+      lookTap = null;
+      if (isTap(e.clientX - t.x, e.clientY - t.y)) hooks.closeLook();
+      return; // this press never drove a tool
+    }
     if (!drag || drag.pointerId !== e.pointerId) return;
     const p = view.toImage(e.clientX, e.clientY);
     const d = drag;
@@ -547,11 +585,12 @@ export function mountTools(view: View, hooks: ToolsHooks): ToolsHandle {
   function onCancel(e: PointerEvent): void {
     activePointers.delete(e.pointerId);
     releaseCapture(e.pointerId);
+    if (lookTap?.id === e.pointerId) lookTap = null;
     if (drag?.pointerId === e.pointerId) cancelDrag();
   }
 
   function onLeave(): void {
-    if (drag) return;
+    if (lookTap || drag) return;
     hover = null;
     if (isBrushTool()) draw();
   }

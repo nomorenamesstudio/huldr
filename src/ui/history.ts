@@ -1,4 +1,4 @@
-import { ANALOG_DEFAULTS, type AnalogEffect, type Region, type Settings } from '../types.ts';
+import { ANALOG_DEFAULTS, ASCII_DEFAULTS, DITHER_DEFAULTS, MELT_DEFAULTS, type AnalogEffect, type Region, type Settings } from '../types.ts';
 
 /** Everything an edit can change; snapshotted as a deep copy per step. */
 export type EditState = { regions: Region[]; settings: Settings; nextId: number; selected: number | null };
@@ -48,7 +48,13 @@ export function copyRegions(regions: Region[]): Region[] {
 export function snapshot(state: EditState, defaultEffect: AnalogEffect): Snapshot {
   return {
     regions: copyRegions(state.regions),
-    settings: { ...state.settings, analog: { ...state.settings.analog ?? ANALOG_DEFAULTS } },
+    settings: {
+      ...state.settings,
+      analog: { ...state.settings.analog ?? ANALOG_DEFAULTS },
+      melt: { ...state.settings.melt ?? MELT_DEFAULTS },
+      dither: { ...state.settings.dither ?? DITHER_DEFAULTS },
+      ascii: { ...state.settings.ascii ?? ASCII_DEFAULTS },
+    },
     nextId: state.nextId,
     selected: state.selected,
     defaultEffect,

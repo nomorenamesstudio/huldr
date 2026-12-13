@@ -203,6 +203,8 @@ div.pulse { background: rgba(47, 224, 255, 0.3); border: 2px solid var(--cy); }
 .photo-credits a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 .photo-credits a:hover { color: var(--bone); }
 .start-footer .version { font-size: 12px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.start-footer .version a { display: inline-flex; align-items: center; gap: 4px; }
+.start-footer .version .icon { width: 14px; height: 14px; }
 @media (min-height: 760px) {
   /* tall screens: pin it to the bottom edge like a real footer */
   .empty { position: relative; }
@@ -343,8 +345,9 @@ body.dragging .empty { outline: 2px dashed var(--ash); outline-offset: -16px; bo
 .iab-banner { padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: #ffd23f; color: var(--ink); font-weight: 600; font-size: 14px; text-align: center; text-wrap: pretty; }
 body.iab #app { height: calc(100dvh - var(--iab-h, 0px)); }
 
-/* Look sits under the Save dialog's scrim; on phones it's see-through so the live preview shows */
-.look-scrim { z-index: 8; background: rgba(0, 0, 0, 0.08); }
+/* Look sits under the Save dialog's scrim; on phones it's see-through so the live preview shows
+   and lets the photo take touches (a drag pans it, a tap closes Look); computers hide it */
+.look-scrim { z-index: 8; background: rgba(0, 0, 0, 0.08); pointer-events: none; }
 .sheet.look { z-index: 9; max-height: 56%; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; background: rgba(42, 43, 47, 0.66); backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2); }
 .drag-zone { touch-action: none; cursor: grab; flex: none; }
 /* only the settings scroll; once scrolled they fade out under the handle */

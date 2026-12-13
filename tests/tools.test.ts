@@ -20,7 +20,34 @@ describe('roundBox', () => {
   });
 });
 
-import { fadeLevel } from '../src/ui/tools.ts';
+import { fadeLevel, isTap, routePointer, TAP_PX } from '../src/ui/tools.ts';
+
+describe('Look tap vs drag', () => {
+  it('a finger that barely moves is a tap, a drag is not', () => {
+    expect(isTap(0, 0)).toBe(true);
+    expect(isTap(3, 4)).toBe(true); // 5 px
+    expect(isTap(TAP_PX, 0)).toBe(true);
+    expect(isTap(7, 7)).toBe(true); // 9.9 px
+    expect(isTap(8, 8)).toBe(false); // 11.3 px
+    expect(isTap(40, 0)).toBe(false);
+    expect(isTap(0, -30)).toBe(false);
+  });
+});
+
+describe('pointer routing with Look open on a phone', () => {
+  it('one pointer moves the photo, never the tool', () => {
+    expect(routePointer(true, 1)).toBe('view');
+  });
+
+  it('two fingers still pinch/pan the view, Look open or not', () => {
+    expect(routePointer(true, 2)).toBe('pinch');
+    expect(routePointer(false, 2)).toBe('pinch');
+  });
+
+  it('a closed Look keeps the tool', () => {
+    expect(routePointer(false, 1)).toBe('tool');
+  });
+});
 
 describe('paint highlight fade', () => {
   it('is full at release, half way at 350 ms, gone after 700 ms', () => {
