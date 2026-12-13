@@ -121,7 +121,7 @@ describe('renderAll analog matrix', () => {
         expect(r.image.height).toBe(64);
         expect(r.dirty.length).toBe(1);
       }
-  }, 30000);
+  }, 90000); // ~21 s locally, ~34 s on the GitHub runner
 
   it("overlap (Review Focus 1): perturbing only A's cells leaves the whole [A burn, B scratch] output identical", () => {
     const src = noisyImg(W, H, 34);
