@@ -17,6 +17,7 @@ Analog gets a fourth style: Mirror, a shattered mirror over the face.
 <details>
 <summary>Development log for 0.3.0</summary>
 
+- 2026-12-13 Fix: Mirror renders about 40% faster (12 MP, Glass, full Missing: 2.7 s to 1.7 s at worst) with the same look.
 - 2026-12-13 Feature: the start screen shows three of eight example photos, a fresh random pick on every load.
 - 2026-12-13 Fix: Mirror pane borders follow the drawn cracks exactly, so fallen-out panes no longer leave needle-shaped holes; no cracks or dust are drawn over fallen-out glass.
 - 2026-12-13 Feature: Mirror at high Missing drops whole panes, not just splinters.
