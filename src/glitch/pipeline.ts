@@ -15,6 +15,7 @@ import { applyMirror } from '../analog/mirror/index.ts';
 import { mergeTouching, splitBurnPatches } from '../analog/merge.ts';
 import { applyMelt } from './melt.ts';
 import { applyDither } from './dither.ts';
+import { applyAscii } from './ascii.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
@@ -120,6 +121,11 @@ export function renderAll(source: Img, regions: Region[], s: Settings): { image:
   }
   if (s.technique !== 'analog' && s.digital === 'dither') {
     const rect = applyDither(image, regions, s);
+    if (rect !== null) dirty.push(rect);
+    return { image, dirty };
+  }
+  if (s.technique !== 'analog' && s.digital === 'ascii') {
+    const rect = applyAscii(image, regions, s);
     if (rect !== null) dirty.push(rect);
     return { image, dirty };
   }

@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-13 Feature: two more Digital styles. Dither turns the face into a dot pattern (B&W or photo colours) that spills into the photo; ASCII turns it into characters, from symbols to binary and Japanese kana.
+
 ## 0.3.1 (2026-12-13)
 
 On phones the page no longer zooms, so you can't get stuck in a zoomed-in screen.
