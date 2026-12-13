@@ -137,30 +137,26 @@ describe('melt shape and containment', () => {
     expect(changed).toBeGreaterThan(0);
   });
 
-  it('ragged front: at Drip 1 the lowest changed row is not the same for every block column', () => {
+  it('ragged strand fronts: at Drip 1 at least 8 distinct fronts and the longest at least 2 box heights below the box', () => {
     const src = noisyImg(W, H, 37);
     const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 40 }; // room below, no bottom clamp
     const s = melt(8, { drip: 1 });
     const core = coreOf(box, W, H, MCU)!;
     const out = renderAll(src, [box], s).image;
     const fronts: number[] = [];
-    for (let x0 = core.core.x0; x0 < core.core.x1; x0 += MCU) {
+    for (let x = core.core.x0; x < core.core.x1; x++) {
       let last = core.core.y1 - 1;
       for (let y = H - 1; y >= core.core.y1; y--) {
-        let differs = false;
-        for (let x = x0; x < Math.min(core.core.x1, x0 + MCU) && !differs; x++) {
-          const p = (y * W + x) * 4;
-          if (out.data[p] !== src.data[p] || out.data[p + 1] !== src.data[p + 1] || out.data[p + 2] !== src.data[p + 2])
-            differs = true;
-        }
-        if (differs) {
+        const p = (y * W + x) * 4;
+        if (out.data[p] !== src.data[p] || out.data[p + 1] !== src.data[p + 1] || out.data[p + 2] !== src.data[p + 2]) {
           last = y;
           break;
         }
       }
       fronts.push(last);
     }
-    expect(new Set(fronts).size).toBeGreaterThan(1);
+    expect(new Set(fronts).size, 'distinct strand fronts').toBeGreaterThanOrEqual(8);
+    expect(Math.max(...fronts) - core.core.y1, 'longest drip').toBeGreaterThanOrEqual(2 * core.h);
   });
 
   it('outside the dirty rect is untouched', () => {
