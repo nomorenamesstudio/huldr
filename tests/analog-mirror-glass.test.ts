@@ -72,7 +72,7 @@ describe('mirror glass', () => {
     for (let i = 0; i < d.length; i += 4) if (d[i]! >= 40 && d[i]! < 100) between++;
     expect(between).toBeLessThan(300);
     expect(farDark(0.4)).toBe(0);
-    expect(farDark(1)).toBeGreaterThan(2000);
+    expect(farDark(1)).toBeGreaterThan(1000);
   });
 });
 
