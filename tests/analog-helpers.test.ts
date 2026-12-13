@@ -115,7 +115,7 @@ describe('blur', () => {
         for (let c = 0; c < 4; c++) expect(featherRef.data[i * 4 + c], label).toBe(refFeather.data[i * 4 + c]);
       }
     }
-  });
+  }, 30_000); // ~1.5 s alone, over the 5 s default when the whole suite runs in parallel
 });
 
 /** A brush region with the given painted blocks on the 16 px grid. */
