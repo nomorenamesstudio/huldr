@@ -31,6 +31,7 @@ const DEPTH_FINE = 1.1; // x frequency of its fine jitter
 const START_NOISE = 0.25; // x frequency of the smooth top-edge field
 const START_FINE = 0.9; // x frequency of its fine jitter
 const SORT_MIN_RUN = 4; // px; shorter in-band stretches are left alone
+const SORT_STAGGER = 0.9; // max per-strand sort-top offset at Sort 1, in box heights
 
 /** Trust boundary: Melt settings arrive over the worker protocol. Numbers clamped
  *  to [0,1], non-finite/missing -> default (same shape as sanitizeAnalog). */
@@ -44,14 +45,14 @@ export function sanitizeMelt(m: unknown): MeltSettings {
 }
 
 /** Pixel-sort in-band vertical runs inside each melted column; no-op at Sort 0. */
-function sortDrips(out: Img, x0: number, start: Int32Array, front: Int32Array, active: Uint8Array, w: number, sort: number): void {
+function sortDrips(out: Img, x0: number, runTop: Int32Array, front: Int32Array, active: Uint8Array, w: number, sort: number): void {
   const W = out.width;
   const data = out.data;
   const band = Math.round(128 * sort);
   const lo = 128 - band;
   const hi = 128 + band;
   let maxSpan = 0;
-  for (let x = 0; x < w; x++) if (active[x] && front[x] - start[x] > maxSpan) maxSpan = front[x] - start[x];
+  for (let x = 0; x < w; x++) if (active[x] && front[x] - runTop[x] > maxSpan) maxSpan = front[x] - runTop[x];
   if (maxSpan < SORT_MIN_RUN) return;
   const tmp = new Uint8ClampedArray(maxSpan * 4);
   const order = new Uint32Array(maxSpan);
@@ -61,7 +62,7 @@ function sortDrips(out: Img, x0: number, start: Int32Array, front: Int32Array, a
     if (!active[x]) continue;
     const ax = x0 + x;
     const end = front[x];
-    let y = start[x];
+    let y = runTop[x];
     while (y < end) {
       let p = (y * W + ax) * 4;
       let l = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
@@ -212,6 +213,8 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
   const phaseBase = new Float64Array(w);
   const depthSmooth = new Float64Array(w);
   const startSmooth = new Int32Array(w);
+  const sortOff = new Int32Array(w);
+  const sortTop = new Int32Array(w);
   const dripRange = c.h * (DRIP_MIN + DRIP_SPAN * m.drip);
   const maxStart = lift > 0 ? Math.min(28, lift) : 0;
   const maxStartSmooth = lift > 0 ? lift : 0;
@@ -226,6 +229,8 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     startSmooth[x] = maxStartSmooth > 0 ? Math.min(top[x], zoneTop[x] + Math.round(us * maxStartSmooth)) : top[x];
   }
   const strandRng = new Rng(seed ^ 0x9e3779b9);
+  const sortRng = new Rng(seed ^ 0x6c8e9cf5);
+  const sortMax = Math.round(c.h * SORT_STAGGER * m.sort);
   for (let x = 0; x < w; ) {
     const width = Math.min(w - x, STRAND_MIN + strandRng.randrange(STRAND_MAX - STRAND_MIN + 1));
     const u = strandRng.random();
@@ -235,6 +240,7 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     const db = strandRng.randint(-DRIFT_MAX, DRIFT_MAX);
     const off = strandRng.randint(0, PHASE_OFF);
     const startOff = maxStart > 0 ? strandRng.randint(0, maxStart) : 0;
+    const soff = m.sort > 0 && sortMax > 0 ? sortRng.randint(0, sortMax) : 0;
     const xc = (x + x + width - 1) >> 1;
     const kc = kSmooth[xc];
     const pc = phaseBase[xc];
@@ -248,6 +254,7 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
       driftG[xx] = dg;
       driftB[xx] = db;
       phaseOff[xx] = off;
+      sortOff[xx] = soff;
     }
     x += width;
   }
@@ -276,6 +283,7 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     phase[x] = strandPhase[x] + (phaseBase[x] - strandPhase[x]) * taper + phaseOff[x];
     const depth = strandDepth[x] + (depthSmooth[x] - strandDepth[x]) * taper;
     front[x] = Math.min(H, Math.max(bottom[x] + 1, bottom[x] + Math.round(depth)));
+    sortTop[x] = Math.min(front[x] - 1, start[x] + sortOff[x]);
     sy[x] = start[x] + phase[x];
     if (start[x] < minTop) minTop = start[x];
     if (bottom[x] > maxBottom) maxBottom = bottom[x];
@@ -343,7 +351,7 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     }
   }
 
-  if (m.sort > 0) sortDrips(out, c.core.x0, start, front, active, w, m.sort);
+  if (m.sort > 0) sortDrips(out, c.core.x0, sortTop, front, active, w, m.sort);
 
   const maxY = Math.min(H, maxFront);
 

@@ -306,6 +306,34 @@ describe('melt shape and containment', () => {
     expect(best, 'monotonic sorted run').toBeGreaterThanOrEqual(20);
   });
 
+  it('Sort 1: sorted-run start rows are staggered across the box', () => {
+    const src = noisyImg(W, H, 43);
+    const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 100, w: 100, h: 60 }; // room above
+    const core = coreOf(box, W, H, MCU)!;
+    const out = renderAll(src, [box], melt(8, { reach: 1, drip: 1, taper: 0, sort: 1 })).image;
+    const starts: number[] = [];
+    for (let x = core.core.x0; x < core.core.x1; x++) {
+      let bestStart = 0;
+      let bestLen = 0;
+      let runStart = 0;
+      let runLen = 1;
+      for (let y = 1; y < H; y++) {
+        if (luma(out, x, y) >= luma(out, x, y - 1)) {
+          runLen++;
+        } else {
+          runStart = y;
+          runLen = 1;
+        }
+        if (runLen > bestLen) {
+          bestLen = runLen;
+          bestStart = runStart;
+        }
+      }
+      starts.push(bestStart);
+    }
+    expect(new Set(starts).size, 'distinct sorted-run starts').toBeGreaterThanOrEqual(6);
+  });
+
   it('outside the dirty rect is untouched', () => {
     const src = noisyImg(W, H, 38);
     const run = renderAll(src, [RECT], melt(9, { reach: 1, drip: 1 }));
