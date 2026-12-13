@@ -20,8 +20,8 @@ export const ANALOG_DEFAULTS: AnalogSettings = { burnSize: 0.5, burnRim: 0.5, te
 // Digital (0.4): one style for the whole photo, like Analog's effect; missing = 'glitch'
 export type DigitalEffect = 'glitch' | 'melt';
 // Melt sliders, 0..1 each; missing = MELT_DEFAULTS
-export type MeltSettings = { reach: number; drip: number; wobble: number; taper: number };
-export const MELT_DEFAULTS: MeltSettings = { reach: 0.35, drip: 0.5, wobble: 0.3, taper: 0 };
+export type MeltSettings = { reach: number; drip: number; wobble: number; taper: number; sort: number };
+export const MELT_DEFAULTS: MeltSettings = { reach: 0.35, drip: 0.5, wobble: 0.3, taper: 0, sort: 0 };
 
 export type Settings = {
   intensity: number;

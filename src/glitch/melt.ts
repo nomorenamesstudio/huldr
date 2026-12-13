@@ -30,6 +30,7 @@ const DEPTH_NOISE = 0.33; // x frequency of the smooth taper depth field
 const DEPTH_FINE = 1.1; // x frequency of its fine jitter
 const START_NOISE = 0.25; // x frequency of the smooth top-edge field
 const START_FINE = 0.9; // x frequency of its fine jitter
+const SORT_MIN_RUN = 4; // px; shorter in-band stretches are left alone
 
 /** Trust boundary: Melt settings arrive over the worker protocol. Numbers clamped
  *  to [0,1], non-finite/missing -> default (same shape as sanitizeAnalog). */
@@ -39,7 +40,74 @@ export function sanitizeMelt(m: unknown): MeltSettings {
     const v = o[key];
     return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : MELT_DEFAULTS[key];
   };
-  return { reach: num('reach'), drip: num('drip'), wobble: num('wobble'), taper: num('taper') };
+  return { reach: num('reach'), drip: num('drip'), wobble: num('wobble'), taper: num('taper'), sort: num('sort') };
+}
+
+/** Pixel-sort in-band vertical runs inside each melted column; no-op at Sort 0. */
+function sortDrips(out: Img, x0: number, start: Int32Array, front: Int32Array, active: Uint8Array, w: number, sort: number): void {
+  const W = out.width;
+  const data = out.data;
+  const band = Math.round(128 * sort);
+  const lo = 128 - band;
+  const hi = 128 + band;
+  let maxSpan = 0;
+  for (let x = 0; x < w; x++) if (active[x] && front[x] - start[x] > maxSpan) maxSpan = front[x] - start[x];
+  if (maxSpan < SORT_MIN_RUN) return;
+  const tmp = new Uint8ClampedArray(maxSpan * 4);
+  const order = new Uint32Array(maxSpan);
+  const counts = new Int32Array(256);
+  const offsets = new Int32Array(256);
+  for (let x = 0; x < w; x++) {
+    if (!active[x]) continue;
+    const ax = x0 + x;
+    const end = front[x];
+    let y = start[x];
+    while (y < end) {
+      let p = (y * W + ax) * 4;
+      let l = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+      if (l < lo || l > hi) {
+        y++;
+        continue;
+      }
+      const runStart = y;
+      while (y < end) {
+        p = (y * W + ax) * 4;
+        l = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+        if (l < lo || l > hi) break;
+        y++;
+      }
+      const len = y - runStart;
+      if (len < SORT_MIN_RUN) continue;
+      counts.fill(0);
+      for (let k = 0; k < len; k++) {
+        const pp = ((runStart + k) * W + ax) * 4;
+        const t = k * 4;
+        tmp[t] = data[pp];
+        tmp[t + 1] = data[pp + 1];
+        tmp[t + 2] = data[pp + 2];
+        tmp[t + 3] = data[pp + 3];
+        counts[(tmp[t] * 77 + tmp[t + 1] * 150 + tmp[t + 2] * 29) >> 8]++;
+      }
+      let acc = 0;
+      for (let i = 0; i < 256; i++) {
+        offsets[i] = acc;
+        acc += counts[i];
+      }
+      for (let k = 0; k < len; k++) {
+        const t = k * 4;
+        order[offsets[(tmp[t] * 77 + tmp[t + 1] * 150 + tmp[t + 2] * 29) >> 8]++] = k;
+      }
+      // ascending luminance: dark at the top, light at the bottom of the drip
+      for (let k = 0; k < len; k++) {
+        const s = order[k] * 4;
+        const pp = ((runStart + k) * W + ax) * 4;
+        data[pp] = tmp[s];
+        data[pp + 1] = tmp[s + 1];
+        data[pp + 2] = tmp[s + 2];
+        data[pp + 3] = tmp[s + 3];
+      }
+    }
+  }
 }
 
 /**
@@ -274,6 +342,8 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
       sy[x] += k[x];
     }
   }
+
+  if (m.sort > 0) sortDrips(out, c.core.x0, start, front, active, w, m.sort);
 
   const maxY = Math.min(H, maxFront);
 

@@ -22,7 +22,7 @@ const settings = (reach: number): Settings => ({
   digital: 'melt',
   seed: 4,
   scale: 1,
-  melt: { reach, drip: 1, wobble: 1, taper: 0 },
+  melt: { reach, drip: 1, wobble: 1, taper: 0, sort: 1 },
 });
 
 function median3(timed: () => number): number {

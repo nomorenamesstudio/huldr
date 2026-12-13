@@ -109,6 +109,12 @@ function flatRuns(values: number[]): number[] {
   return widths;
 }
 
+/** Luminance used by the sort pass (same integer weights). */
+function luma(img: Img, x: number, y: number): number {
+  const p = (y * img.width + x) * 4;
+  return (img.data[p]! * 77 + img.data[p + 1]! * 150 + img.data[p + 2]! * 29) >> 8;
+}
+
 describe('melt detail independence and determinism', () => {
   const CASES: { label: string; region: Region; m: Partial<MeltSettings> }[] = [];
   for (const [label, region] of [
@@ -117,7 +123,7 @@ describe('melt detail independence and determinism', () => {
   ] as const)
     for (const [mLabel, m] of [
       ['reach 0 drip 0 taper 0', { reach: 0, drip: 0, taper: 0 }],
-      ['reach 1 drip 1 wobble 1 taper 1', { reach: 1, drip: 1, wobble: 1, taper: 1 }],
+      ['reach 1 drip 1 wobble 1 taper 1 sort 1', { reach: 1, drip: 1, wobble: 1, taper: 1, sort: 1 }],
     ] as const)
       CASES.push({ label: `${label}, ${mLabel}`, region, m });
 
@@ -270,6 +276,36 @@ describe('melt shape and containment', () => {
     expect(different / (tops.length - 1), 'adjacent columns with different tops').toBeGreaterThan(0.6);
   });
 
+  it('Sort 0: byte-identical with sort absent from the settings', () => {
+    const src = noisyImg(W, H, 41);
+    const zero = renderAll(src, [RECT], melt(7, { sort: 0 }));
+    const absent: Settings = { ...melt(7), melt: { ...MELT_DEFAULTS } };
+    delete (absent.melt as Partial<MeltSettings>).sort;
+    const without = renderAll(src, [RECT], absent);
+    expect(without.image.data, 'sort absent = sort 0').toEqual(zero.image.data);
+    expect(without.dirty, 'sort absent = sort 0 dirty').toEqual(zero.dirty);
+  });
+
+  it('Sort 1: a strand column contains a monotonic run of at least 20 px', () => {
+    const src = noisyImg(W, H, 42);
+    const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 100 };
+    const core = coreOf(box, W, H, MCU)!;
+    const out = renderAll(src, [box], melt(8, { reach: 1, drip: 1, taper: 0, sort: 1 })).image;
+    let best = 0;
+    for (let x = core.core.x0; x < core.core.x1; x++) {
+      let run = 1;
+      for (let y = 1; y < H; y++) {
+        if (luma(out, x, y) >= luma(out, x, y - 1)) {
+          run++;
+          if (run > best) best = run;
+        } else {
+          run = 1;
+        }
+      }
+    }
+    expect(best, 'monotonic sorted run').toBeGreaterThanOrEqual(20);
+  });
+
   it('outside the dirty rect is untouched', () => {
     const src = noisyImg(W, H, 38);
     const run = renderAll(src, [RECT], melt(9, { reach: 1, drip: 1 }));
@@ -305,11 +341,13 @@ describe('melt shape and containment', () => {
 
 describe('melt sanitize and routing', () => {
   it('sanitizeMelt clamps numbers and falls back on non-finite/missing', () => {
-    expect(sanitizeMelt({ reach: NaN, drip: 9, wobble: -1, taper: NaN })).toEqual({ reach: 0.35, drip: 1, wobble: 0, taper: 0 });
+    expect(sanitizeMelt({ reach: NaN, drip: 9, wobble: -1, taper: NaN, sort: NaN })).toEqual({ reach: 0.35, drip: 1, wobble: 0, taper: 0, sort: 0 });
     expect(sanitizeMelt(null)).toEqual(MELT_DEFAULTS);
-    expect(sanitizeMelt({ reach: 0.2, drip: 0.4, wobble: 0.6, taper: 0.7 })).toEqual({ reach: 0.2, drip: 0.4, wobble: 0.6, taper: 0.7 });
+    expect(sanitizeMelt({ reach: 0.2, drip: 0.4, wobble: 0.6, taper: 0.7, sort: 0.8 })).toEqual({ reach: 0.2, drip: 0.4, wobble: 0.6, taper: 0.7, sort: 0.8 });
     expect(sanitizeMelt({ taper: 9 }).taper).toBe(1);
     expect(sanitizeMelt({ taper: -1 }).taper).toBe(0);
+    expect(sanitizeMelt({ sort: 9 }).sort).toBe(1);
+    expect(sanitizeMelt({ sort: -1 }).sort).toBe(0);
   });
 
   it("renderAll with digital 'x' equals renderAll with digital absent", () => {

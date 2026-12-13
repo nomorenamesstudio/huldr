@@ -71,12 +71,12 @@ describe('createHistory', () => {
 
 describe('snapshot with Melt', () => {
   it('keeps digital and a private copy of melt', () => {
-    const settings: Settings = { ...DEFAULTS, digital: 'melt', melt: { reach: 0.8, drip: 0.6, wobble: 0.4, taper: 0.7 } };
+    const settings: Settings = { ...DEFAULTS, digital: 'melt', melt: { reach: 0.8, drip: 0.6, wobble: 0.4, taper: 0.7, sort: 0.5 } };
     const state: EditState = { regions: [], settings, nextId: 1, selected: null };
     const snap = snapshot(state, 'burn');
 
     expect(snap.settings.digital).toBe('melt');
-    expect(snap.settings.melt).toEqual({ reach: 0.8, drip: 0.6, wobble: 0.4, taper: 0.7 });
+    expect(snap.settings.melt).toEqual({ reach: 0.8, drip: 0.6, wobble: 0.4, taper: 0.7, sort: 0.5 });
 
     state.settings.melt!.reach = 0.1;
     expect(snap.settings.melt!.reach).toBe(0.8);
