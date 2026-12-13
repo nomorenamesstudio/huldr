@@ -5,6 +5,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 ## Unreleased
 
 - 2026-12-13 Feature: Melt, a second Digital style (Glitch is now under Digital): the photo above the box melts down over it in thin datamosh strands with long drips. Reach, Drip, Wobble, Taper (square or pointed ends) and Sort (pixel-sorted gradients inside the drips).
+
 ## 0.3.1 (2026-12-13)
 
 On phones the page no longer zooms, so you can't get stuck in a zoomed-in screen.
