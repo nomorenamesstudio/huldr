@@ -3,7 +3,7 @@ import { hashSeed, Rng } from '../rng.ts';
 import { eraseAnalog } from '../analog/apply.ts';
 import { valueNoise } from '../analog/noise.ts';
 import { coreOf } from './geometry.ts';
-import { MAX_SCALE, MCU, MELT_DEFAULTS, type Core, type MeltSettings, type Region, type Settings } from '../types.ts';
+import { MCU, MELT_DEFAULTS, type Core, type MeltSettings, type Region, type Settings } from '../types.ts';
 
 /** Tuning constants (the look is tuned by eye, design section "Owner feedback after round 1"). */
 const REACH_HEIGHT = 1.5; // max Reach lift, in box heights
@@ -54,8 +54,6 @@ export function sanitizeMelt(m: unknown): MeltSettings {
 export function applyMelt(out: Img, regions: Region[], s: Settings): Rect | null {
   const W = out.width;
   const H = out.height;
-  const scale = Math.max(1, Math.min(MAX_SCALE, Math.round(s.scale) || 1));
-  const B = MCU * scale;
   const m = sanitizeMelt(s.melt);
   const sorted = [...regions].sort((a, b) => a.id - b.id);
 
@@ -63,7 +61,8 @@ export function applyMelt(out: Img, regions: Region[], s: Settings): Rect | null
   //    can only ever drag wiped pixels
   const cores: { c: Core; seed: number }[] = [];
   for (const region of sorted) {
-    const c = coreOf(region, W, H, B);
+    // always 16 px, like Analog: Block size must never grow what Melt wipes past what was drawn or painted
+    const c = coreOf(region, W, H, MCU);
     if (c === null) continue;
     const seed = region.seed ?? hashSeed(s.seed, region.id);
     eraseAnalog(out, c, c.core, new Rng(seed));
@@ -93,8 +92,8 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
   const h = c.core.y1 - c.core.y0;
   if (w <= 0 || h <= 0) return null;
 
-  // 2. per-pixel hidden span: the drawn box (rect) or the painted B blocks (brush).
-  //    B only decides what was wiped; the melt's own strands are 2..8 px wide.
+  // 2. per-pixel hidden span: the drawn box (rect) or the painted 16 px blocks (brush).
+  //    The melt's own strands are 2..8 px wide.
   const top = new Int32Array(w);
   const bottom = new Int32Array(w);
   const active = new Uint8Array(w);

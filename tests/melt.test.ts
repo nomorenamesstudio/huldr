@@ -140,6 +140,42 @@ describe('melt detail independence and determinism', () => {
   }
 });
 
+describe('melt never hides more than what was drawn or painted', () => {
+  // owner bug 2026-12-13: at Block size > 1 the wipe snapped to 16*scale squares and
+  // a blurry band showed above a painted stroke, outside both the paint and the melt
+  /** Changed pixels above the drawn/painted top of their own column, or in a column nothing was drawn in. */
+  function overflow(src: Img, out: Img, topOf: (x: number) => number | null): number {
+    let n = 0;
+    for (let x = 0; x < W; x++) {
+      const top = topOf(x);
+      for (let y = 0; y < (top ?? H); y++) {
+        const p = (y * W + x) * 4;
+        if (out.data[p] !== src.data[p] || out.data[p + 1] !== src.data[p + 1] || out.data[p + 2] !== src.data[p + 2]) n++;
+      }
+    }
+    return n;
+  }
+  for (const scale of [1, 2, 4]) {
+    it(`Reach 0, Block size x${scale}: a box changes nothing above it or beside it`, () => {
+      const src = noisyImg(W, H, 41);
+      const out = renderAll(src, [RECT], { ...melt(3, { reach: 0 }), scale }).image;
+      // boxes wipe whole 16 px blocks in every style (spec §5.8: hide more, never less); Block size must add nothing
+      const x0 = Math.floor(RECT.x / MCU) * MCU, x1 = Math.ceil((RECT.x + RECT.w) / MCU) * MCU;
+      expect(overflow(src, out, (x) => (x >= x0 && x < x1 ? Math.floor(RECT.y / MCU) * MCU : null))).toBe(0);
+    });
+    it(`Reach 0, Block size x${scale}: paint changes nothing above the painted blocks or beside them`, () => {
+      const src = noisyImg(W, H, 42);
+      const out = renderAll(src, [BRUSH], { ...melt(3, { reach: 0 }), scale }).image;
+      const topOf = (x: number): number | null => {
+        const i = Math.floor(x / MCU);
+        for (let j = 0; j < BRUSH.rows; j++) if (BRUSH.blocks[j * BRUSH.cols + i]) return j * MCU;
+        return null;
+      };
+      expect(overflow(src, out, topOf)).toBe(0);
+    });
+  }
+});
+
 describe('melt shape and containment', () => {
   it("stacked boxes: perturbing only A's cells leaves the whole output identical (upper A inside lower B's Reach)", () => {
     const src = noisyImg(W, H, 34);

@@ -125,7 +125,6 @@ export function mountLook(
 
   const syncers: (() => void)[] = []; // re-read every control from `s` after a reset
   const glitchRows: HTMLElement[] = []; // Glitch effect only
-  const digitalRows: HTMLElement[] = []; // both Digital effects (Block size)
   const meltRows: HTMLElement[] = []; // Melt effect only
   const digitalFxRows: HTMLElement[] = []; // the Digital Effect row
   // shown under Analog; fx = the effects a row belongs to (null: every effect)
@@ -153,7 +152,6 @@ export function mountLook(
     const analog = s.technique === 'analog';
     const melt = !analog && (s.digital ?? 'glitch') === 'melt';
     for (const r of glitchRows) r.hidden = analog || melt;
-    for (const r of digitalRows) r.hidden = analog;
     for (const r of digitalFxRows) r.hidden = analog;
     for (const r of meltRows) r.hidden = !melt;
     for (const r of analogRows) r.el.hidden = !analog || (r.fx !== null && !r.fx.includes(effect));
@@ -270,7 +268,7 @@ export function mountLook(
     return best;
   }
   syncBlock();
-  digitalRows.push(block.r);
+  glitchRows.push(block.r); // Melt always works in 16 px blocks, so Block size is a Glitch-only row
 
   const colour = seg('Colour', [['auto', 'Auto'], ['colour', 'Colour'], ['mono', 'Mono']] as const, (v) => {
     s.colour = v;
