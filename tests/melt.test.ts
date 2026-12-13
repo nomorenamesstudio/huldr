@@ -63,6 +63,52 @@ function outsideDirtyDiffers(render: { image: Img; dirty: Rect[] }, source: Img)
   return bad;
 }
 
+/** The lowest changed row below the box for every box column, left to right. */
+function strandFronts(out: Img, src: Img, core: Core): number[] {
+  const fronts: number[] = [];
+  for (let x = core.core.x0; x < core.core.x1; x++) {
+    let last = core.core.y1 - 1;
+    for (let y = src.height - 1; y >= core.core.y1; y--) {
+      const p = (y * src.width + x) * 4;
+      if (out.data[p] !== src.data[p] || out.data[p + 1] !== src.data[p + 1] || out.data[p + 2] !== src.data[p + 2]) {
+        last = y;
+        break;
+      }
+    }
+    fronts.push(last);
+  }
+  return fronts;
+}
+
+/** The first changed row above the box for every box column, left to right. */
+function strandTops(out: Img, src: Img, core: Core): number[] {
+  const tops: number[] = [];
+  for (let x = core.core.x0; x < core.core.x1; x++) {
+    let first = core.core.y0;
+    for (let y = 0; y < core.core.y0; y++) {
+      const p = (y * src.width + x) * 4;
+      if (out.data[p] !== src.data[p] || out.data[p + 1] !== src.data[p + 1] || out.data[p + 2] !== src.data[p + 2]) {
+        first = y;
+        break;
+      }
+    }
+    tops.push(first);
+  }
+  return tops;
+}
+
+/** Widths of maximal runs of equal values (strands with a flat end). */
+function flatRuns(values: number[]): number[] {
+  const widths: number[] = [];
+  for (let i = 0; i < values.length; ) {
+    let j = i + 1;
+    while (j < values.length && values[j] === values[i]) j++;
+    if (j - i >= 2) widths.push(j - i);
+    i = j;
+  }
+  return widths;
+}
+
 describe('melt detail independence and determinism', () => {
   const CASES: { label: string; region: Region; m: Partial<MeltSettings> }[] = [];
   for (const [label, region] of [
@@ -70,8 +116,8 @@ describe('melt detail independence and determinism', () => {
     ['brush 2 patches', BRUSH],
   ] as const)
     for (const [mLabel, m] of [
-      ['reach 0 drip 0', { reach: 0, drip: 0 }],
-      ['reach 1 drip 1 wobble 1', { reach: 1, drip: 1, wobble: 1 }],
+      ['reach 0 drip 0 taper 0', { reach: 0, drip: 0, taper: 0 }],
+      ['reach 1 drip 1 wobble 1 taper 1', { reach: 1, drip: 1, wobble: 1, taper: 1 }],
     ] as const)
       CASES.push({ label: `${label}, ${mLabel}`, region, m });
 
@@ -143,20 +189,49 @@ describe('melt shape and containment', () => {
     const s = melt(8, { drip: 1 });
     const core = coreOf(box, W, H, MCU)!;
     const out = renderAll(src, [box], s).image;
-    const fronts: number[] = [];
-    for (let x = core.core.x0; x < core.core.x1; x++) {
-      let last = core.core.y1 - 1;
-      for (let y = H - 1; y >= core.core.y1; y--) {
-        const p = (y * W + x) * 4;
-        if (out.data[p] !== src.data[p] || out.data[p + 1] !== src.data[p + 1] || out.data[p + 2] !== src.data[p + 2]) {
-          last = y;
-          break;
-        }
-      }
-      fronts.push(last);
-    }
+    const fronts = strandFronts(out, src, core);
     expect(new Set(fronts).size, 'distinct strand fronts').toBeGreaterThanOrEqual(8);
     expect(Math.max(...fronts) - core.core.y1, 'longest drip').toBeGreaterThanOrEqual(2 * core.h);
+  });
+
+  it('Taper 0: square strand ends — every strand keeps one flat front row', () => {
+    const src = noisyImg(W, H, 37);
+    const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 40 }; // room below, no bottom clamp
+    const core = coreOf(box, W, H, MCU)!;
+    const out = renderAll(src, [box], melt(8, { drip: 1, taper: 0 })).image;
+    const fronts = strandFronts(out, src, core);
+    expect(flatRuns(fronts).length, 'flat-front strands').toBeGreaterThanOrEqual(8);
+  });
+
+  it('Taper 0: square tops too — every strand starts on one flat row', () => {
+    const src = noisyImg(W, H, 37);
+    const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 40 };
+    const core = coreOf(box, W, H, MCU)!;
+    const out = renderAll(src, [box], melt(8, { reach: 1, drip: 1, taper: 0 })).image;
+    const tops = strandTops(out, src, core);
+    expect(flatRuns(tops).length, 'flat-top strands').toBeGreaterThanOrEqual(8);
+  });
+
+  it('Taper 1: pointed strand ends — most adjacent columns end on different front rows', () => {
+    const src = noisyImg(W, H, 37);
+    const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 40 }; // room below, no bottom clamp
+    const core = coreOf(box, W, H, MCU)!;
+    const out = renderAll(src, [box], melt(8, { drip: 1, taper: 1 })).image;
+    const fronts = strandFronts(out, src, core);
+    let different = 0;
+    for (let i = 0; i + 1 < fronts.length; i++) if (fronts[i] !== fronts[i + 1]) different++;
+    expect(different / (fronts.length - 1), 'adjacent columns with different fronts').toBeGreaterThan(0.6);
+  });
+
+  it('Taper 1: pointed tops too — most adjacent columns start on different rows', () => {
+    const src = noisyImg(W, H, 37);
+    const box: RectRegion = { id: 1, kind: 'rect', x: 60, y: 40, w: 100, h: 40 };
+    const core = coreOf(box, W, H, MCU)!;
+    const out = renderAll(src, [box], melt(8, { reach: 1, drip: 1, taper: 1 })).image;
+    const tops = strandTops(out, src, core);
+    let different = 0;
+    for (let i = 0; i + 1 < tops.length; i++) if (tops[i] !== tops[i + 1]) different++;
+    expect(different / (tops.length - 1), 'adjacent columns with different tops').toBeGreaterThan(0.6);
   });
 
   it('outside the dirty rect is untouched', () => {
@@ -179,7 +254,7 @@ describe('melt shape and containment', () => {
       { id: 1, kind: 'rect', x: -20, y: -20, w: W + 40, h: H + 40 },
     ];
     for (const r of cases) {
-      const out = renderAll(src, [r], melt(10, { reach: 1, drip: 1, wobble: 1 }));
+      const out = renderAll(src, [r], melt(10, { reach: 1, drip: 1, wobble: 1, taper: 1 }));
       expect(out.image.width).toBe(W);
       expect(out.image.height).toBe(H);
       expect(out.dirty.length).toBe(1);
@@ -194,9 +269,11 @@ describe('melt shape and containment', () => {
 
 describe('melt sanitize and routing', () => {
   it('sanitizeMelt clamps numbers and falls back on non-finite/missing', () => {
-    expect(sanitizeMelt({ reach: NaN, drip: 9, wobble: -1 })).toEqual({ reach: 0.35, drip: 1, wobble: 0 });
+    expect(sanitizeMelt({ reach: NaN, drip: 9, wobble: -1, taper: NaN })).toEqual({ reach: 0.35, drip: 1, wobble: 0, taper: 0 });
     expect(sanitizeMelt(null)).toEqual(MELT_DEFAULTS);
-    expect(sanitizeMelt({ reach: 0.2, drip: 0.4, wobble: 0.6 })).toEqual({ reach: 0.2, drip: 0.4, wobble: 0.6 });
+    expect(sanitizeMelt({ reach: 0.2, drip: 0.4, wobble: 0.6, taper: 0.7 })).toEqual({ reach: 0.2, drip: 0.4, wobble: 0.6, taper: 0.7 });
+    expect(sanitizeMelt({ taper: 9 }).taper).toBe(1);
+    expect(sanitizeMelt({ taper: -1 }).taper).toBe(0);
   });
 
   it("renderAll with digital 'x' equals renderAll with digital absent", () => {

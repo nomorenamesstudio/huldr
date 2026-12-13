@@ -124,13 +124,14 @@ describe('Digital in Look', () => {
     ]);
   });
 
-  it('Melt has Reach, Drip and Wobble sliders at 0..1 step 0.05', () => {
+  it('Melt has Reach, Drip, Wobble and Taper sliders at 0..1 step 0.05', () => {
     expect(MELT_SLIDERS.map((s) => [s.key, s.label])).toEqual([
       ['reach', 'Reach'],
       ['drip', 'Drip'],
       ['wobble', 'Wobble'],
+      ['taper', 'Taper'],
     ]);
-    expect(MELT_SLIDERS.map((s) => s.default)).toEqual([0.35, 0.5, 0.3]);
+    expect(MELT_SLIDERS.map((s) => s.default)).toEqual([0.35, 0.5, 0.3, 0]);
     for (const s of MELT_SLIDERS) expect(s).toMatchObject({ min: 0, max: 1, step: 0.05 });
   });
 
@@ -157,7 +158,7 @@ describe('resetLook', () => {
   });
 
   it("restores digital 'glitch' and a fresh copy of MELT_DEFAULTS (not shared)", () => {
-    const s: Settings = { ...DEFAULTS, digital: 'melt', melt: { reach: 1, drip: 0, wobble: 1 } };
+    const s: Settings = { ...DEFAULTS, digital: 'melt', melt: { reach: 1, drip: 0, wobble: 1, taper: 1 } };
     resetLook(s);
     expect(s.digital).toBe('glitch');
     expect(s.melt).toEqual(MELT_DEFAULTS);
