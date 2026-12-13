@@ -14,6 +14,7 @@ import { applyAnalog, effectOf, sanitizeAnalog } from '../analog/apply.ts';
 import { applyMirror } from '../analog/mirror/index.ts';
 import { mergeTouching, splitBurnPatches } from '../analog/merge.ts';
 import { applyMelt } from './melt.ts';
+import { applyDither } from './dither.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
@@ -111,9 +112,14 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
 export function renderAll(source: Img, regions: Region[], s: Settings): { image: Img; dirty: Rect[] } {
   const image = cloneImg(source);
   const dirty: Rect[] = [];
-  // Melt is one joint pass over every box, like Mirror: wipe all, then melt each
+  // Melt, Dither and ASCII are one joint pass over every box, like Mirror: wipe all, then draw each
   if (s.technique !== 'analog' && s.digital === 'melt') {
     const rect = applyMelt(image, regions, s);
+    if (rect !== null) dirty.push(rect);
+    return { image, dirty };
+  }
+  if (s.technique !== 'analog' && s.digital === 'dither') {
+    const rect = applyDither(image, regions, s);
     if (rect !== null) dirty.push(rect);
     return { image, dirty };
   }
