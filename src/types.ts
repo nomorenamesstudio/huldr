@@ -18,7 +18,13 @@ export type AnalogSettings = { burnSize: number; burnRim: number; tearRough: num
 export const ANALOG_DEFAULTS: AnalogSettings = { burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5, mirrorReach: 0.2, mirrorMissing: 0.15, mirrorShatter: 0.5, mirrorMaterial: 0 };
 
 // Digital (0.4): one style for the whole photo, like Analog's effect; missing = 'glitch'
-export type DigitalEffect = 'glitch' | 'melt';
+export type DigitalEffect = 'glitch' | 'melt' | 'dither' | 'ascii';
+// Dither and ASCII (design 2026-12-13): sliders 0..1, discrete choices as words like Settings.colour; missing = defaults
+export type DitherSettings = { size: number; palette: 'bw' | '4' | '8'; pattern: 'grid' | 'diffuse'; overflow: number; ragged: number };
+export const DITHER_DEFAULTS: DitherSettings = { size: 0.55, palette: 'bw', pattern: 'grid', overflow: 0.5, ragged: 0.6 };
+export type AsciiChars = 'symbols' | 'numbers' | 'binary' | 'kana';
+export type AsciiSettings = { size: number; ink: 'light' | 'colour'; ground: 'black' | 'photo'; chars: AsciiChars; overflow: number; ragged: number };
+export const ASCII_DEFAULTS: AsciiSettings = { size: 0.7, ink: 'light', ground: 'black', chars: 'symbols', overflow: 0.35, ragged: 0.45 };
 // Melt sliders, 0..1 each; missing = MELT_DEFAULTS
 export type MeltSettings = { reach: number; drip: number; wobble: number; taper: number; sort: number };
 export const MELT_DEFAULTS: MeltSettings = { reach: 0.35, drip: 0.5, wobble: 0.3, taper: 0, sort: 0 };
@@ -36,8 +42,10 @@ export type Settings = {
   analog?: AnalogSettings;
   digital?: DigitalEffect;
   melt?: MeltSettings;
+  dither?: DitherSettings;
+  ascii?: AsciiSettings;
 };
-export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto', technique: 'glitch', analog: ANALOG_DEFAULTS, digital: 'glitch', melt: MELT_DEFAULTS }; // seed randomised by UI
+export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto', technique: 'glitch', analog: ANALOG_DEFAULTS, digital: 'glitch', melt: MELT_DEFAULTS, dither: DITHER_DEFAULTS, ascii: ASCII_DEFAULTS }; // seed randomised by UI
 
 /** Largest block-size scale the engine accepts: B = 16 × 12 = 192 px. */
 export const MAX_SCALE = 12;
