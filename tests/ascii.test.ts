@@ -231,3 +231,28 @@ describe('ascii sanitize and robustness', () => {
     }
   }, 90000);
 });
+
+describe('ascii overflow is whole pixels, never opacity', () => {
+  // owner 2026-12-13: the overflow faded by blending ink and ground; it must thin out by dropping cells instead
+  it('every changed overflow pixel is pure ground or pure ink (Light ink, Black ground)', () => {
+    const src = noisyImg(W, H, 51);
+    const run = renderAll(src, [RECT], ascii(9, { ink: 'light', ground: 'black', overflow: 1, ragged: 0.5 }));
+    const out = run.image;
+    const core = coreOf(RECT, W, H, MCU)!.core;
+    let checked = 0;
+    let blended = 0;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (x >= core.x0 && x < core.x1 && y >= core.y0 && y < core.y1) continue; // the box itself
+        const p = (y * W + x) * 4;
+        const r = out.data[p], g = out.data[p + 1], b = out.data[p + 2];
+        if (r === src.data[p] && g === src.data[p + 1] && b === src.data[p + 2]) continue;
+        checked++;
+        const ground = r === 0 && g === 0 && b === 0;
+        const ink = r === 235 && g === 230 && b === 210; // Light ink on a Black ground is the fixed warm near-white
+        if (!ground && !ink) blended++;
+      }
+    expect(checked, 'the overflow drew something').toBeGreaterThan(0);
+    expect(blended, 'pixels blended by opacity').toBe(0);
+  });
+});

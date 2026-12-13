@@ -73,9 +73,9 @@ function inkOf(m: RGB, a: AsciiSettings): RGB {
 }
 
 /**
- * Paint a colour over part of a cell. Hidden pixels are always opaque (a box
- * never has holes); faded pixels blend by their halo strength, and a dropped
- * cell paints only the hidden pixels.
+ * Paint a colour over part of a cell, always opaque: hidden pixels always (a box
+ * never has holes), the rest of the halo only in a kept cell. The overflow thins
+ * out by dropping whole cells, never by opacity (owner, 2026-12-13).
  */
 function paint(out: Img, x0: number, y0: number, x1: number, y1: number, rect: Rect, rw: number, strength: Float32Array, keep: boolean, c: RGB): void {
   const ax0 = Math.max(x0, rect.x0, 0);
@@ -86,18 +86,11 @@ function paint(out: Img, x0: number, y0: number, x1: number, y1: number, rect: R
     const row = (y - rect.y0) * rw - rect.x0;
     for (let x = ax0; x < ax1; x++) {
       const s = strength[row + x];
-      const a = s >= 1 ? 1 : keep ? s : 0;
-      if (a <= 0) continue;
+      if (s <= 0 || (s < 1 && !keep)) continue;
       const p = (y * out.width + x) * 4;
-      if (a >= 1) {
-        out.data[p] = c[0];
-        out.data[p + 1] = c[1];
-        out.data[p + 2] = c[2];
-      } else {
-        out.data[p] = out.data[p] * (1 - a) + c[0] * a;
-        out.data[p + 1] = out.data[p + 1] * (1 - a) + c[1] * a;
-        out.data[p + 2] = out.data[p + 2] * (1 - a) + c[2] * a;
-      }
+      out.data[p] = c[0];
+      out.data[p + 1] = c[1];
+      out.data[p + 2] = c[2];
     }
   }
 }
@@ -205,17 +198,10 @@ function asciiCore(out: Img, c: Core, seed: number, a: AsciiSettings): Rect | nu
           if (g.bits[gRow + mapX[x - x0 - ox]] !== 1) continue;
           const st = strength[row + x];
           if (st <= 0) continue;
-          const p = (y * W + x) * 4;
-          const alpha = st >= 1 ? 1 : st;
-          if (alpha >= 1) {
-            out.data[p] = ink[0];
-            out.data[p + 1] = ink[1];
-            out.data[p + 2] = ink[2];
-          } else {
-            out.data[p] = out.data[p] * (1 - alpha) + ink[0] * alpha;
-            out.data[p + 1] = out.data[p + 1] * (1 - alpha) + ink[1] * alpha;
-            out.data[p + 2] = out.data[p + 2] * (1 - alpha) + ink[2] * alpha;
-          }
+          const p = (y * W + x) * 4; // whole ink pixels: the cell was kept, so no fade
+          out.data[p] = ink[0];
+          out.data[p + 1] = ink[1];
+          out.data[p + 2] = ink[2];
         }
       }
     }
