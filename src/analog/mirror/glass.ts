@@ -290,6 +290,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
   for (let y = 0; y < ch; y++) hid.set(hidden.subarray((canvas.y0 + y) * W + canvas.x0, (canvas.y0 + y) * W + canvas.x1), y * cw);
   const maxMargin = Math.ceil(Math.max(...webs.map((w) => w.margin))) + 1;
   const dist = distToHidden(hid, cw, ch, maxMargin + 1);
+  const gone = new Uint8Array(cw * ch); // fallen-out glass: no cracks or dust drawn over it
 
   const shiftMax = (1.5 + 34 * Math.pow(g, 1.4)) * px, rotMax = 0.003 + 0.035 * g * g;
   // depth: a pane tilted toward or away from the viewer shows the photo zoomed in or out
@@ -347,6 +348,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
             // a splinter fell out: the dark backing shows
             const n = 0.96 + 0.08 * valueNoise(x / 40, y / 40, w.seed);
             for (let c = 0; c < 3; c++) o.data[q + c] = DARK[c]! * n;
+            gone[k] = 1;
             continue;
           }
           const fx = refl(x + F.ox * fade - canvas.x0, cw), fy = refl(y + F.oy * fade - canvas.y0, ch);
@@ -415,6 +417,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
       if (w.pane[ci + 6] === 1) {
         const n = 0.96 + 0.08 * valueNoise(x / 40, y / 40, w.seed);
         for (let c = 0; c < 3; c++) o.data[k * 4 + c] = DARK[c]! * n;
+        gone[k] = 1;
         continue;
       }
       const ox = w.pane[ci]!, oy = w.pane[ci + 1]!, z = w.pane[ci + 5]!;
@@ -447,7 +450,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
   }
   for (let k = 0; k < cw * ch; k++) {
     const sh = shadow[k]! / 255, co = core[k]! / 255;
-    if (sh === 0 && co === 0) continue;
+    if ((sh === 0 && co === 0) || gone[k]) continue;
     const q = k * 4;
     for (let c = 0; c < 3; c++) {
       let v = o.data[q + c]! * (1 - sh);
