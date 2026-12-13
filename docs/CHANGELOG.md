@@ -24,6 +24,7 @@ Digital grows from one style to four. Glitch gets company: Melt, Dither and ASCI
 - 2026-12-13 Fix: Melt always wipes in 16 px blocks, so Block size never grows the hidden area past the box or the paint; Block size is a Glitch-only setting.
 - 2026-12-13 Fix: on phones the photo can be moved and zoomed while Look is open; a tap on the photo still closes Look.
 - 2026-12-13 README: one grid of all 8 styles on the same photo.
+- 2026-12-13 Feature: a small GitHub icon before the version on the start screen.
 - 2026-12-13 Tests: two heavy tests get 30 s, as they exceed 5 s when the whole suite runs in parallel.
 </details>
 

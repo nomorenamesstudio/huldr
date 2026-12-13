@@ -203,6 +203,8 @@ div.pulse { background: rgba(47, 224, 255, 0.3); border: 2px solid var(--cy); }
 .photo-credits a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
 .photo-credits a:hover { color: var(--bone); }
 .start-footer .version { font-size: 12px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.start-footer .version a { display: inline-flex; align-items: center; gap: 4px; }
+.start-footer .version .icon { width: 14px; height: 14px; }
 @media (min-height: 760px) {
   /* tall screens: pin it to the bottom edge like a real footer */
   .empty { position: relative; }
