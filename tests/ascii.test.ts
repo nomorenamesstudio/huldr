@@ -88,6 +88,9 @@ describe('ascii detail independence and determinism', () => {
         ['colour photo', { ink: 'colour', ground: 'photo' }],
       ] as const)
         CASES.push({ label: `${label}, ${chars}, ${aLabel}`, region, a: { chars, ...a } });
+  // Shape 1 (organic overflow) must stay detail independent too
+  for (const [label, region] of [['rect', RECT], ['brush 2 patches', BRUSH]] as const)
+    CASES.push({ label: `${label}, symbols, Shape 1, Overflow 1`, region, a: { shape: 1, overflow: 1 } });
 
   for (const { label, region, a } of CASES) {
     it(`detail independence + deterministic (${label})`, () => {
@@ -202,6 +205,8 @@ describe('ascii sanitize and robustness', () => {
   it('sanitizeAscii clamps and snaps discrete values', () => {
     expect(sanitizeAscii({ chars: 7, ink: 'x', size: NaN })).toEqual(ASCII_DEFAULTS);
     expect(sanitizeAscii(null)).toEqual(ASCII_DEFAULTS);
+    expect(sanitizeAscii({ shape: 9 }).shape).toBe(1);
+    expect(sanitizeAscii({ shape: NaN }).shape).toBe(ASCII_DEFAULTS.shape);
     expect(sanitizeAscii({ size: -1, overflow: -1, ragged: NaN })).toEqual({ ...ASCII_DEFAULTS, size: 0, overflow: 0 });
     expect(sanitizeAscii({ chars: 'kana', ink: 'colour', ground: 'photo', size: 0.2, overflow: 9, ragged: 0.6 })).toEqual({
       size: 0.2,
@@ -209,6 +214,7 @@ describe('ascii sanitize and robustness', () => {
       ground: 'photo',
       chars: 'kana',
       overflow: 1,
+      shape: 0,
       ragged: 0.6,
     });
     expect(sanitizeAscii({ chars: 'word', ground: 1, ink: 1 })).toEqual(ASCII_DEFAULTS);

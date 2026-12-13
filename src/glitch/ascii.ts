@@ -21,14 +21,14 @@ const lum = (c: RGB) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
  *  known values (anything else -> default), like sanitizeDither. */
 export function sanitizeAscii(x: unknown): AsciiSettings {
   const o = x !== null && typeof x === 'object' ? (x as Record<string, unknown>) : {};
-  const num = (key: 'size' | 'overflow' | 'ragged'): number => {
+  const num = (key: 'size' | 'overflow' | 'ragged' | 'shape'): number => {
     const v = o[key];
     return typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : ASCII_DEFAULTS[key];
   };
   const ink = o.ink === 'colour' ? 'colour' : 'light';
   const ground = o.ground === 'photo' ? 'photo' : 'black';
   const chars: AsciiChars = o.chars === 'numbers' || o.chars === 'binary' || o.chars === 'kana' ? o.chars : 'symbols';
-  return { size: num('size'), ink, ground, chars, overflow: num('overflow'), ragged: num('ragged') };
+  return { size: num('size'), ink, ground, chars, overflow: num('overflow'), ragged: num('ragged'), shape: num('shape') };
 }
 
 /** Per-cell speckle threshold in [0,1): a fixed function of the seed and cell. */
@@ -145,7 +145,7 @@ export function applyAscii(out: Img, regions: Region[], s: Settings): Rect | nul
 function asciiCore(out: Img, c: Core, seed: number, a: AsciiSettings): Rect | null {
   const W = out.width;
   const H = out.height;
-  const { strength, rect } = haloOf(c, W, H, a.overflow, a.ragged, seed);
+  const { strength, rect } = haloOf(c, W, H, a.overflow, a.ragged, seed, a.shape);
   const rw = rect.x1 - rect.x0;
   if (rw <= 0 || rect.y1 - rect.y0 <= 0) return null;
 
