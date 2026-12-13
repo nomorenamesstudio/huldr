@@ -25,8 +25,11 @@ const WOBBLE_Y = 0.022; // sway frequency down y
 const WOBBLE_FINE = 2.5; // px of fine sway at Wobble 1
 const DRIFT_MAX = 4; // max per-channel tint of a moved strand
 const DRIFT_SPAN = 1; // travel, in box heights, for the tint to reach full strength
-const TOP_FADE = 24; // px of Reach zone that blend into the untouched photo above
 const PHASE_OFF = 14; // px of per-strand source-row offset (visible bands on smooth sources)
+const DEPTH_NOISE = 0.33; // x frequency of the smooth taper depth field
+const DEPTH_FINE = 1.1; // x frequency of its fine jitter
+const START_NOISE = 0.25; // x frequency of the smooth top-edge field
+const START_FINE = 0.9; // x frequency of its fine jitter
 
 /** Trust boundary: Melt settings arrive over the worker protocol. Numbers clamped
  *  to [0,1], non-finite/missing -> default (same shape as sanitizeAnalog). */
@@ -36,7 +39,7 @@ export function sanitizeMelt(m: unknown): MeltSettings {
     const v = o[key];
     return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : MELT_DEFAULTS[key];
   };
-  return { reach: num('reach'), drip: num('drip'), wobble: num('wobble') };
+  return { reach: num('reach'), drip: num('drip'), wobble: num('wobble'), taper: num('taper') };
 }
 
 /**
@@ -127,15 +130,35 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
   const zoneTop = new Int32Array(w);
   for (let x = 0; x < w; x++) zoneTop[x] = active[x] ? Math.max(0, top[x] - lift) : 0;
 
-  // 3. fronts: variable-width strands, heavy-tailed depth, each with its own tint
+  // 3. strands: variable widths, one heavy-tailed depth and one tint each. Also
+  //    precompute the smooth-across-x fields the Taper slider blends in.
   const front = new Int32Array(w);
   const start = new Int32Array(w);
   const driftR = new Int8Array(w);
   const driftG = new Int8Array(w);
   const driftB = new Int8Array(w);
   const phaseOff = new Int16Array(w);
-  const strandRng = new Rng(seed ^ 0x9e3779b9);
+  const strandK = new Float64Array(w);
+  const strandPhase = new Float64Array(w);
+  const strandDepth = new Float64Array(w);
+  const kSmooth = new Float64Array(w);
+  const phaseBase = new Float64Array(w);
+  const depthSmooth = new Float64Array(w);
+  const startSmooth = new Int32Array(w);
   const dripRange = c.h * (DRIP_MIN + DRIP_SPAN * m.drip);
+  const maxStart = lift > 0 ? Math.min(28, lift) : 0;
+  const maxStartSmooth = lift > 0 ? lift : 0;
+  for (let x = 0; x < w; x++) {
+    const n = valueNoise(x * STRETCH_NOISE, 0, seed);
+    const jitter = valueNoise(x * STRETCH_FINE, 5, seed) * 2 - 1;
+    kSmooth[x] = Math.max(STRETCH_MIN, Math.min(STRETCH_MAX, STRETCH_BASE - STRETCH_SPAN * n - STRETCH_JITTER * jitter));
+    phaseBase[x] = valueNoise(x * 0.63, 9.1, seed);
+    const u = valueNoise(x * DEPTH_NOISE, 3.7, seed) * 0.75 + valueNoise(x * DEPTH_FINE, 8.3, seed) * 0.25;
+    depthSmooth[x] = dripRange * (0.15 + 0.85 * Math.pow(u, DRIP_TAIL));
+    const us = valueNoise(x * START_NOISE, 5.7, seed) * 0.7 + valueNoise(x * START_FINE, 2.3, seed) * 0.3;
+    startSmooth[x] = maxStartSmooth > 0 ? Math.min(top[x], zoneTop[x] + Math.round(us * maxStartSmooth)) : top[x];
+  }
+  const strandRng = new Rng(seed ^ 0x9e3779b9);
   for (let x = 0; x < w; ) {
     const width = Math.min(w - x, STRAND_MIN + strandRng.randrange(STRAND_MAX - STRAND_MIN + 1));
     const u = strandRng.random();
@@ -144,11 +167,15 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     const dg = strandRng.randint(-DRIFT_MAX, DRIFT_MAX);
     const db = strandRng.randint(-DRIFT_MAX, DRIFT_MAX);
     const off = strandRng.randint(0, PHASE_OFF);
-    const startOff = lift > 0 ? strandRng.randint(0, Math.min(28, lift)) : 0;
+    const startOff = maxStart > 0 ? strandRng.randint(0, maxStart) : 0;
+    const xc = (x + x + width - 1) >> 1;
+    const kc = kSmooth[xc];
+    const pc = phaseBase[xc];
     for (let xx = x; xx < x + width; xx++) {
       if (!active[xx]) continue;
-      // flat-cut strand ends: a mosh column stops square, it doesn't bead like paint (owner)
-      front[xx] = Math.min(H, Math.max(bottom[xx] + 1, bottom[xx] + depth));
+      strandK[xx] = kc;
+      strandPhase[xx] = pc;
+      strandDepth[xx] = depth;
       start[xx] = Math.min(top[xx], zoneTop[xx] + startOff);
       driftR[xx] = dr;
       driftG[xx] = dg;
@@ -158,10 +185,13 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
     x += width;
   }
 
-  // 4. the smooth per-x pull (source rows per output row) and the band phase
+  // 4. per-column pull, band phase and front. Taper 0 keeps the strand's constant
+  //    pull and flat front (square cuts at both ends); Taper 1 uses the smooth
+  //    across-x fields, so the dragged streaks and drip ends both come to points.
   const k = new Float64Array(w);
   const phase = new Float64Array(w);
   const sy = new Float64Array(w);
+  const taper = m.taper;
   let minTop = H;
   let maxBottom = 0;
   let maxFront = 0;
@@ -169,16 +199,16 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
   for (let x = 0; x < w; x++) {
     if (!active[x]) continue;
     activeCount++;
+    start[x] = Math.round(start[x] + (startSmooth[x] - start[x]) * taper);
     const span = bottom[x] - start[x];
     if (span <= 0) {
       active[x] = 0;
       continue;
     }
-    const n = valueNoise(x * STRETCH_NOISE, 0, seed);
-    const jitter = valueNoise(x * STRETCH_FINE, 5, seed) * 2 - 1;
-    const kk = Math.max(STRETCH_MIN, Math.min(STRETCH_MAX, STRETCH_BASE - STRETCH_SPAN * n - STRETCH_JITTER * jitter));
-    k[x] = kk;
-    phase[x] = valueNoise(x * 0.63, 9.1, seed) + phaseOff[x];
+    k[x] = strandK[x] + (kSmooth[x] - strandK[x]) * taper;
+    phase[x] = strandPhase[x] + (phaseBase[x] - strandPhase[x]) * taper + phaseOff[x];
+    const depth = strandDepth[x] + (depthSmooth[x] - strandDepth[x]) * taper;
+    front[x] = Math.min(H, Math.max(bottom[x] + 1, bottom[x] + Math.round(depth)));
     sy[x] = start[x] + phase[x];
     if (start[x] < minTop) minTop = start[x];
     if (bottom[x] > maxBottom) maxBottom = bottom[x];
@@ -210,8 +240,6 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
   const seedW2 = seed ^ 0x27d4eb2f;
   const data = out.data;
   const driftScale = 1 / Math.max(1, c.h * DRIFT_SPAN);
-  const fadeEnd = new Int32Array(w);
-  for (let x = 0; x < w; x++) if (active[x]) fadeEnd[x] = lift > 0 ? Math.min(top[x], start[x] + TOP_FADE) : start[x];
   for (let y = minTop; y < maxFront; y++) {
     const rowDst = y * W;
     const wobY = y * WOBBLE_Y;
@@ -240,15 +268,6 @@ function meltCore(out: Img, c: Core, seed: number, m: MeltSettings): Rect | null
       r -= shade;
       g -= shade;
       bl -= shade;
-      const fe = fadeEnd[x];
-      if (y < fe) {
-        // ease the top of the Reach zone into the untouched photo above
-        const t = (y - start[x]) / (fe - start[x]);
-        const oi = ((y - br.y0) * bw + (c.core.x0 + x - br.x0)) * 4;
-        r = r * t + src[oi] * (1 - t);
-        g = g * t + src[oi + 1] * (1 - t);
-        bl = bl * t + src[oi + 2] * (1 - t);
-      }
       data[di] = r;
       data[di + 1] = g;
       data[di + 2] = bl;

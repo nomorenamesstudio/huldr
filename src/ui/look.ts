@@ -44,6 +44,7 @@ export const MELT_SLIDERS: { key: keyof MeltSettings; label: string; min: 0; max
   { key: 'reach', label: 'Reach', min: 0, max: 1, step: 0.05, default: 0.35 },
   { key: 'drip', label: 'Drip', min: 0, max: 1, step: 0.05, default: 0.5 },
   { key: 'wobble', label: 'Wobble', min: 0, max: 1, step: 0.05, default: 0.3 },
+  { key: 'taper', label: 'Taper', min: 0, max: 1, step: 0.05, default: 0 },
 ];
 
 /** The Digital Effect segment's options, in display order. */
