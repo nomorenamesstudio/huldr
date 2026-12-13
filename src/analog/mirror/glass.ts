@@ -203,6 +203,19 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
  */
 function strokeInto(map: Uint8Array, cw: number, ch: number, ox: number, oy: number, s: Stroke, hard: number, wScale: number, aScale: number, dx: number, dy: number, px = 1): void {
   const n = s.pts.length, soft = 1 - hard, sd = s.w0 * 13;
+  // the along-length irregularity, tabulated every half unit of arc length (noise per pixel is slow)
+  let total = 0;
+  for (let i = 0; i < n - 1; i++) total += Math.hypot(s.pts[i + 1]!.x - s.pts[i]!.x, s.pts[i + 1]!.y - s.pts[i]!.y);
+  const nT = soft > 0 ? Math.ceil((2 * total) / px) + 2 : 0;
+  const wan = new Float32Array(nT), wid = new Float32Array(nT), gli = new Float32Array(nT);
+  for (let j = 0; j < nT; j++) {
+    const sAt = j / 2;
+    wan[j] = (valueNoise(sAt / 1.8, sd, 11) - 0.5) * 0.9 * px * soft; // sub-pixel wander
+    wid[j] = 0.55 + 0.9 * valueNoise(sAt / 7, sd, 12); // thins and thickens
+    // glints and near-gaps: a slow swell times a fast flicker, contrast pushed apart
+    const g1 = valueNoise(sAt / 40, sd, 5), g2 = valueNoise(sAt / 4, sd, 13);
+    gli[j] = Math.min(1.3, Math.pow(g1 * (0.45 + 0.75 * g2), 1.7) * 2.4);
+  }
   let run = 0; // arc length so far (px)
   for (let i = 0; i < n - 1; i++) {
     const p = s.pts[i]!, q = s.pts[i + 1]!;
@@ -218,13 +231,13 @@ function strokeInto(map: Uint8Array, cw: number, ch: number, ox: number, oy: num
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const sAt = (run + t * L) / px;
         let cross = (vx * (y - ay) - vy * (x - ax)) / L, along = 0;
+        if (Math.abs(cross) > r) continue; // clearly off the line: skip the noise lookups
         let wMul = 1, glint = 1;
         if (soft > 0) {
-          cross -= (valueNoise(sAt / 1.8, sd, 11) - 0.5) * 0.9 * px * soft; // sub-pixel wander
-          wMul = 0.55 + 0.9 * valueNoise(sAt / 7, sd, 12); // thins and thickens
-          // glints and near-gaps: a slow swell times a fast flicker, contrast pushed apart
-          const g1 = valueNoise(sAt / 40, sd, 5), g2 = valueNoise(sAt / 4, sd, 13);
-          glint = Math.min(1.3, Math.pow(g1 * (0.45 + 0.75 * g2), 1.7) * 2.4);
+          const j = Math.min(nT - 1, Math.round(sAt * 2));
+          cross -= wan[j]!;
+          wMul = wid[j]!;
+          glint = gli[j]!;
         }
         if (t <= 0 || t >= 1) along = t <= 0 ? -((x - ax) * vx + (y - ay) * vy) / L : ((x - bx) * vx + (y - by) * vy) / L;
         const dist = Math.sqrt(cross * cross + along * along);
