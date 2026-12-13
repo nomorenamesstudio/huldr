@@ -6,7 +6,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## 0.3.0 (2026-12-13)
 
-Analog gets a fourth style: Mirror, a shattered mirror over the face.
+Analog gets a fourth style: Mirror, a shattered mirror over the face. Seven years of bad luck not included.
 
 - **Mirror:** an impact point crushes the box into tiny splinters, so nothing of the face survives, and cracks run out from it across the photo. Each pane of glass shifts, twists and tilts a little, as real broken mirrors do.
 - **Plastic or Glass:** Plastic barely moves and keeps the cracks soft; Glass throws the panes about and cracks harder.
