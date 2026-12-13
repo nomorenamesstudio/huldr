@@ -146,13 +146,14 @@ describe('Digital in Look', () => {
 });
 
 describe('Dither in Look', () => {
-  it('has Size, Overflow and Ragged sliders at 0..1 step 0.05', () => {
+  it('has Size, Overflow, Shape and Ragged sliders at 0..1 step 0.05', () => {
     expect(DITHER_SLIDERS.map((s) => [s.key, s.label])).toEqual([
       ['size', 'Size'],
       ['overflow', 'Overflow'],
+      ['shape', 'Shape'],
       ['ragged', 'Ragged'],
     ]);
-    expect(DITHER_SLIDERS.map((s) => s.default)).toEqual([DITHER_DEFAULTS.size, DITHER_DEFAULTS.overflow, DITHER_DEFAULTS.ragged]);
+    expect(DITHER_SLIDERS.map((s) => s.default)).toEqual([DITHER_DEFAULTS.size, DITHER_DEFAULTS.overflow, DITHER_DEFAULTS.shape, DITHER_DEFAULTS.ragged]);
     for (const spec of DITHER_SLIDERS) expect(spec).toMatchObject({ min: 0, max: 1, step: 0.05 });
   });
 
@@ -180,13 +181,14 @@ describe('Dither in Look', () => {
 });
 
 describe('ASCII in Look', () => {
-  it('has Size, Overflow and Ragged sliders at 0..1 step 0.05', () => {
+  it('has Size, Overflow, Shape and Ragged sliders at 0..1 step 0.05', () => {
     expect(ASCII_SLIDERS.map((s) => [s.key, s.label])).toEqual([
       ['size', 'Size'],
       ['overflow', 'Overflow'],
+      ['shape', 'Shape'],
       ['ragged', 'Ragged'],
     ]);
-    expect(ASCII_SLIDERS.map((s) => s.default)).toEqual([ASCII_DEFAULTS.size, ASCII_DEFAULTS.overflow, ASCII_DEFAULTS.ragged]);
+    expect(ASCII_SLIDERS.map((s) => s.default)).toEqual([ASCII_DEFAULTS.size, ASCII_DEFAULTS.overflow, ASCII_DEFAULTS.shape, ASCII_DEFAULTS.ragged]);
     for (const spec of ASCII_SLIDERS) expect(spec).toMatchObject({ min: 0, max: 1, step: 0.05 });
   });
 
