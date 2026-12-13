@@ -17,6 +17,12 @@ export type AnalogEffect = 'burn' | 'tear' | 'scratch' | 'mirror';
 export type AnalogSettings = { burnSize: number; burnRim: number; tearRough: number; scratchViolence: number; scratchWidth: number; scratchSpread?: number; tearPaper?: number; mirrorReach?: number; mirrorMissing?: number; mirrorShatter?: number; mirrorMaterial?: number }; // mirrorMaterial: 0 plastic, 1 glass
 export const ANALOG_DEFAULTS: AnalogSettings = { burnSize: 0.5, burnRim: 0.5, tearRough: 0.5, scratchViolence: 0.5, scratchWidth: 0.5, scratchSpread: 0.35, tearPaper: 0.5, mirrorReach: 0.2, mirrorMissing: 0.15, mirrorShatter: 0.5, mirrorMaterial: 0 };
 
+// Digital (0.4): one style for the whole photo, like Analog's effect; missing = 'glitch'
+export type DigitalEffect = 'glitch' | 'melt';
+// Melt sliders, 0..1 each; missing = MELT_DEFAULTS
+export type MeltSettings = { reach: number; drip: number; wobble: number };
+export const MELT_DEFAULTS: MeltSettings = { reach: 0.35, drip: 0.5, wobble: 0.3 };
+
 export type Settings = {
   intensity: number;
   bleed: number;
@@ -28,8 +34,10 @@ export type Settings = {
   // optional so every existing Settings literal still type-checks; missing = glitch / ANALOG_DEFAULTS
   technique?: 'glitch' | 'analog';
   analog?: AnalogSettings;
+  digital?: DigitalEffect;
+  melt?: MeltSettings;
 };
-export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto', technique: 'glitch', analog: ANALOG_DEFAULTS }; // seed randomised by UI
+export const DEFAULTS: Settings = { intensity: 0.7, bleed: 1.0, jag: 2, seed: 0, scramble: true, scale: 1, colour: 'auto', technique: 'glitch', analog: ANALOG_DEFAULTS, digital: 'glitch', melt: MELT_DEFAULTS }; // seed randomised by UI
 
 /** Largest block-size scale the engine accepts: B = 16 × 12 = 192 px. */
 export const MAX_SCALE = 12;
