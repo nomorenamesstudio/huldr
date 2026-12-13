@@ -163,11 +163,11 @@ function spread(err: Float32Array, gw: number, gx: number, gy: number, gx0: numb
 }
 
 /**
- * Paint one dot cell. Hidden pixels are always fully painted (a box never has
- * holes); faded pixels are painted only when the cell's centre beat the seeded
- * threshold, at an alpha equal to that strength — dot-sized speckle, not dust.
+ * Paint one dot cell, always opaque. Hidden pixels are always painted (a box never
+ * has holes); halo pixels only when the cell's centre beat the seeded threshold —
+ * dot-sized speckle that thins out by dropping dots, never by opacity (owner, 2026-12-13).
  */
-function paint(out: Img, cell: Rect, rect: Rect, rw: number, strength: Float32Array, q: number, keep: boolean, c: RGB): void {
+function paint(out: Img, cell: Rect, rect: Rect, rw: number, strength: Float32Array, keep: boolean, c: RGB): void {
   const x0 = Math.max(cell.x0, rect.x0, 0);
   const y0 = Math.max(cell.y0, rect.y0, 0);
   const x1 = Math.min(cell.x1, rect.x1, out.width);
@@ -176,18 +176,11 @@ function paint(out: Img, cell: Rect, rect: Rect, rw: number, strength: Float32Ar
     const row = (y - rect.y0) * rw - rect.x0;
     for (let x = x0; x < x1; x++) {
       const s = strength[row + x];
-      const a = s >= 1 ? 1 : keep ? q : 0;
-      if (a === 0) continue;
+      if (s <= 0 || (s < 1 && !keep)) continue;
       const p = (y * out.width + x) * 4;
-      if (a >= 1) {
-        out.data[p] = c[0];
-        out.data[p + 1] = c[1];
-        out.data[p + 2] = c[2];
-      } else {
-        out.data[p] = out.data[p] * (1 - a) + c[0] * a;
-        out.data[p + 1] = out.data[p + 1] * (1 - a) + c[1] * a;
-        out.data[p + 2] = out.data[p + 2] * (1 - a) + c[2] * a;
-      }
+      out.data[p] = c[0];
+      out.data[p + 1] = c[1];
+      out.data[p + 2] = c[2];
     }
   }
 }
@@ -305,7 +298,7 @@ function ditherCore(out: Img, c: Core, seed: number, d: DitherSettings): Rect | 
         spread(errG!, gw, gx, gy, gx0, gy0, gx1, gy1, 1, 1, 1 / 16, g - col[1]);
         spread(errB!, gw, gx, gy, gx0, gy0, gx1, gy1, 1, 1, 1 / 16, b - col[2]);
       }
-      paint(out, cell, rect, rw, strength, q, keep, col);
+      paint(out, cell, rect, rw, strength, keep, col);
     }
   }
   return rect;

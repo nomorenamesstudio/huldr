@@ -245,3 +245,26 @@ describe('dither sanitize and robustness', () => {
     }
   }, 90000);
 });
+
+describe('dither overflow is whole pixels, never opacity', () => {
+  // owner 2026-12-13: edge dots faded by opacity; they must be solid, thinning out by dropping dots instead
+  it('every changed overflow pixel is pure black or pure white (B&W palette)', () => {
+    const src = noisyImg(W, H, 52);
+    const out = renderAll(src, [RECT], dither(9, { palette: 'bw', overflow: 1, ragged: 0.5 })).image;
+    const core = coreOf(RECT, W, H, MCU)!.core;
+    let checked = 0;
+    let blended = 0;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (x >= core.x0 && x < core.x1 && y >= core.y0 && y < core.y1) continue; // the box itself
+        const p = (y * W + x) * 4;
+        const r = out.data[p], g = out.data[p + 1], b = out.data[p + 2];
+        if (r === src.data[p] && g === src.data[p + 1] && b === src.data[p + 2]) continue;
+        checked++;
+        const pure = (r === 0 && g === 0 && b === 0) || (r === 255 && g === 255 && b === 255);
+        if (!pure) blended++;
+      }
+    expect(checked, 'the overflow drew something').toBeGreaterThan(0);
+    expect(blended, 'pixels blended by opacity').toBe(0);
+  });
+});
