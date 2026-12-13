@@ -4,9 +4,28 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.4.0 (2026-12-13)
+
+Digital grows from one style to four. Glitch gets company: Melt, Dither and ASCII, each with its own settings in Look.
+
+- **Melt:** the photo above the box melts down over the face in thin datamosh strands with long drips. Reach pulls more of the photo into the melt, Drip sets how far it runs, Wobble sways the strands, Taper picks square or pointed ends, and Sort turns the drips into pixel-sorted gradients.
+- **Dither:** the face becomes a dot pattern, black and white or a few of the photo's own colours, in a grid or diffused, spilling past the box with a speckled edge.
+- **ASCII:** the face becomes characters picked by brightness: symbols, numbers, binary or Japanese kana, light or coloured, on black or on the photo.
+- **Shape:** Dither and ASCII can spill in a box, a round cloud or an irregular blob, a new one on every re-roll.
+- **Move the photo with Look open:** on phones, drag with one finger to move the photo and pinch to zoom while you change settings. A tap on the photo still closes Look.
+
+<details>
+<summary>Development log for 0.4.0</summary>
+
 - 2026-12-13 Feature: Melt, a second Digital style (Glitch is now under Digital): the photo above the box melts down over it in thin datamosh strands with long drips. Reach, Drip, Wobble, Taper (square or pointed ends) and Sort (pixel-sorted gradients inside the drips).
 - 2026-12-13 Feature: two more Digital styles. Dither turns the face into a dot pattern (B&W or photo colours) that spills into the photo; ASCII turns it into characters, from symbols to binary and Japanese kana.
+- 2026-12-13 Feature: Shape slider for Dither and ASCII (box, round, organic blob).
+- 2026-12-13 Fix: Dither and ASCII overflow thins out by dropping whole dots and characters, never by opacity.
+- 2026-12-13 Fix: Melt always wipes in 16 px blocks, so Block size never grows the hidden area past the box or the paint; Block size is a Glitch-only setting.
 - 2026-12-13 Fix: on phones the photo can be moved and zoomed while Look is open; a tap on the photo still closes Look.
+- 2026-12-13 README: one grid of all 8 styles on the same photo.
+- 2026-12-13 Tests: two heavy tests get 30 s, as they exceed 5 s when the whole suite runs in parallel.
+</details>
 
 ## 0.3.1 (2026-12-13)
 
