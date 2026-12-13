@@ -1,9 +1,12 @@
 name: Test and deploy
 
-# Every push to main runs the checks and, if they pass, deploys to GitHub Pages.
+# Pushes to dev and pull requests into main run the checks. A push to main (a merged
+# release PR) runs them too and, if they pass, deploys to GitHub Pages.
 
 on:
   push:
+    branches: [main, dev]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -11,10 +14,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -29,13 +28,19 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run build
       - run: npm test
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # one deploy at a time; a newer main push replaces a queued one
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
