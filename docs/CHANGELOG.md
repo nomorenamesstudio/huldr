@@ -4,6 +4,8 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+- 2026-12-13 Fix: on phones the photo can be moved and zoomed while Look is open; a tap on the photo still closes Look.
+
 ## 0.3.1 (2026-12-13)
 
 On phones the page no longer zooms, so you can't get stuck in a zoomed-in screen.

@@ -203,6 +203,8 @@ const tools = mountTools(view, {
   W: () => state.W,
   H: () => state.H,
   tool: () => state.tool,
+  lookOpen: () => look.isOpen() && !desktop.matches,
+  closeLook: () => look.close(),
   changed: (final) => {
     requestRender(final);
     if (final) {
@@ -287,6 +289,7 @@ const syncInsets = (): void => {
   view.insets = desktop.matches
     ? { right: look.isOpen() ? editor.clientWidth - look.el.offsetLeft : 0, bottom: editor.clientHeight - dock.el.offsetTop }
     : { right: 0, bottom: 0 };
+  view.setLookPan(look.isOpen() && !desktop.matches);
   view.refit();
 };
 desktop.addEventListener('change', syncInsets);

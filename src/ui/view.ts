@@ -50,6 +50,7 @@ export class View {
   private ty = 0;
   private pan: { x: number; y: number } | null = null;
   private space = false;
+  private lookPan = false;
   private pinchDist = 0;
   private pinchMid = { x: 0, y: 0 };
   private pointers = new Map<number, { x: number; y: number }>();
@@ -207,6 +208,11 @@ export class View {
     this.host.style.cursor = on ? 'grab' : ''; // tools.ts re-sets it on the next move after release
   }
 
+  /** Phones with Look open: one finger pans the photo instead of running the tool. */
+  setLookPan(on: boolean): void {
+    this.lookPan = on;
+  }
+
   get spacePan(): boolean {
     return this.space;
   }
@@ -352,7 +358,14 @@ export class View {
     }
     if (e.pointerType === 'touch') {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pointers.size === 1 && this.lookPan) {
+        this.host.setPointerCapture(e.pointerId);
+        this.pan = { x: e.clientX, y: e.clientY };
+        this.host.classList.add('panning');
+      }
       if (this.pointers.size === 2) {
+        this.pan = null; // a second finger turns the pan into a pinch
+        this.host.classList.remove('panning');
         for (const id of this.pointers.keys()) this.host.setPointerCapture(id);
         const p = this.pinchInfo();
         if (p) {
@@ -360,6 +373,14 @@ export class View {
           this.pinchMid = p.mid;
         }
       }
+      return;
+    }
+    if (this.lookPan && e.button === 0) {
+      // a mouse or pen on a narrow window pans the photo while Look is open, just like a finger
+      e.preventDefault();
+      this.host.setPointerCapture(e.pointerId);
+      this.pan = { x: e.clientX, y: e.clientY };
+      this.host.classList.add('panning');
     }
   };
 
@@ -380,6 +401,8 @@ export class View {
       this.tx += e.clientX - this.pan.x;
       this.ty += e.clientY - this.pan.y;
       this.pan = { x: e.clientX, y: e.clientY };
+      // keep the pinch anchor current: a second finger must start from here, not the first touch
+      if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.apply();
       this.onViewChange();
       return;
