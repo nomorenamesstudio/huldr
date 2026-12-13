@@ -22,7 +22,7 @@ type Web = {
   chords: { A: P; m: P; B: P }[][];
   facets: Facet[]; bins: number[][]; margin: number;
   lim: Float32Array; // crush outline by angle (LIM_N steps)
-  pane: Float64Array; // per pane: ox, oy, cos, sin, brightness (NaN = not yet made)
+  pane: Float64Array; // per pane: ox, oy, cos, sin, brightness, 1/zoom (NaN = not yet made)
   last: number; // wedge found for the previous pixel (row scans hit it almost always)
 };
 export type MirrorImpact = Impact & { seed: number };
@@ -65,6 +65,13 @@ function crackLine(rng: Rng, p: P, th: number, len: number, step: number, wobble
   }
   return pts;
 }
+/** distance from (x, y) along angle t to the photo border */
+function toEdge(x: number, y: number, t: number, W: number, H: number): number {
+  const c = Math.cos(t), s = Math.sin(t);
+  const tx = c > 1e-9 ? (W - x) / c : c < -1e-9 ? -x / c : Infinity;
+  const ty = s > 1e-9 ? (H - y) / s : s < -1e-9 ? -y / s : Infinity;
+  return Math.max(0, Math.min(tx, ty));
+}
 const at = (pts: P[], f: number): P => pts[Math.min(pts.length - 1, Math.round(f * (pts.length - 1)))]!;
 
 /** the crack web's reach radius: Reach 0 ~ just past the crush, Reach 1 = farthest photo corner */
@@ -101,7 +108,10 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
   let ang0 = rng.random() * TAU;
   for (let i = 0; i < nMain; i++) {
     ang0 += (TAU / nMain) * (0.7 + 0.6 * rng.random());
-    const len = R * (0.45 + 0.6 * rng.random());
+    let len = R * (0.45 + 0.6 * rng.random());
+    // at high Reach radials run off the photo edge (all of them at Reach 1); the extra 30% keeps
+    // the panes at the edge moving, since a pane's shift fades out over its crack's last 20%
+    if (rng.random() < Math.pow(a.mirrorReach, 3)) len = Math.max(len, 1.3 * toEdge(cx, cy, ang0, W, H));
     const pts = crackLine(rng, { x: cx + Math.cos(ang0) * 2, y: cy + Math.sin(ang0) * 2 }, ang0, len, S * 0.18, 0.22);
     radials.push(pts);
     strokes.push({ pts, w0: (1.2 + 0.7 * g) * px, w1: (0.35 + 0.35 * g) * px, a: 0.85 });
@@ -182,7 +192,7 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
     const along = rx >= ry ? Math.abs(Math.cos(th)) : Math.abs(Math.sin(th));
     lim[i] = 1.0 + extra * (0.3 + 0.7 * along);
   }
-  return { cx, cy, rx, ry, S, R, seed: imp.seed, radials, ang, lens, chords, facets, bins, margin: 0.12 * Math.min(rx / 1.25, ry / 1.35), lim, last: 0, pane: new Float64Array(radials.length * 32 * 5).fill(NaN) };
+  return { cx, cy, rx, ry, S, R, seed: imp.seed, radials, ang, lens, chords, facets, bins, margin: 0.12 * Math.min(rx / 1.25, ry / 1.35), lim, last: 0, pane: new Float64Array(radials.length * 32 * 6).fill(NaN) };
 }
 
 /** max-coverage AA polyline into a 0..255 coverage map over the canvas */
@@ -252,6 +262,8 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
   const dist = distToHidden(hid, cw, ch, maxMargin + 1);
 
   const shiftMax = (1.5 + 34 * Math.pow(g, 1.4)) * px, rotMax = 0.003 + 0.035 * g * g;
+  // depth: a pane tilted toward or away from the viewer shows the photo zoomed in or out
+  const zMax = 0.06 * Math.pow(a.mirrorReach, 1.2) * (0.3 + 0.7 * g);
   const refl = (v: number, n: number): number => { v = Math.round(v); if (v < 0) v = -v; if (v >= n) v = 2 * n - 2 - v; return v < 0 ? 0 : v >= n ? n - 1 : v; };
 
   for (let py = 0; py < ch; py++) {
@@ -351,7 +363,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
       for (const c of w.chords[L]!) if (crosses(w.cx, w.cy, x, y, c.A, c.m) || crosses(w.cx, w.cy, x, y, c.m, c.B)) ring++;
       const cell = L * 32 + ring;
       // per-pane offset, twist and brightness, computed once per pane
-      const ci = cell * 5;
+      const ci = cell * 6;
       if (Number.isNaN(w.pane[ci]!)) {
         const phi = (hash(cell, w.seed + 2) - 0.5) * 2 * rotMax;
         w.pane[ci] = (hash(cell, w.seed) - 0.5) * 2 * shiftMax;
@@ -359,8 +371,10 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
         w.pane[ci + 2] = Math.cos(phi);
         w.pane[ci + 3] = Math.sin(phi);
         w.pane[ci + 4] = hash(cell, w.seed + 3) - 0.5;
+        w.pane[ci + 5] = 1 / (1 + (hash(cell, w.seed + 4) - 0.5) * 2 * zMax);
       }
-      const ox = w.pane[ci]!, oy = w.pane[ci + 1]!, cs = w.pane[ci + 2]!, sn = w.pane[ci + 3]!;
+      const ox = w.pane[ci]!, oy = w.pane[ci + 1]!, z = w.pane[ci + 5]!;
+      const cs = w.pane[ci + 2]! * z, sn = w.pane[ci + 3]! * z;
       const sx = refl(x + (ox + vx * cs - vy * sn - vx) * fall - canvas.x0, cw);
       const sy = refl(y + (oy + vx * sn + vy * cs - vy) * fall - canvas.y0, ch);
       const bri = 1 + w.pane[ci + 4]! * (0.08 + 0.14 * g) * fall;
@@ -369,13 +383,12 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
     }
   }
 
-  // cracks: very soft shadow, faint sheen, bright core that lightens what is under it
-  const shadow = new Uint8Array(cw * ch), core = new Uint8Array(cw * ch), glow = new Uint8Array(cw * ch);
+  // cracks: a tight soft shadow and a bright core (no wide sheen: it read as a halo) that lightens what is under it
+  const shadow = new Uint8Array(cw * ch), core = new Uint8Array(cw * ch);
   const hard = 0.2 + 0.25 * g;
   const drng = new Rng(webs[0]!.seed ^ 0x5bd1e995);
   for (const st of strokes) {
     strokeInto(shadow, cw, ch, canvas.x0, canvas.y0, st, hard, 1.0, 0.07 + 0.13 * g, 0.7 * px, 0.7 * px);
-    strokeInto(glow, cw, ch, canvas.x0, canvas.y0, st, hard, 3 + 2 * g, 0.04 + 0.1 * g, 0, 0);
     strokeInto(core, cw, ch, canvas.x0, canvas.y0, st, hard, 1, 1, 0, 0);
   }
   // glass dust around each impact
@@ -389,12 +402,11 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
     }
   }
   for (let k = 0; k < cw * ch; k++) {
-    const sh = shadow[k]! / 255, gl = glow[k]! / 255, co = core[k]! / 255;
-    if (sh === 0 && gl === 0 && co === 0) continue;
+    const sh = shadow[k]! / 255, co = core[k]! / 255;
+    if (sh === 0 && co === 0) continue;
     const q = k * 4;
     for (let c = 0; c < 3; c++) {
       let v = o.data[q + c]! * (1 - sh);
-      v = v + (255 - v) * gl;
       v = v + (255 - v) * co * 0.7;
       o.data[q + c] = v;
     }

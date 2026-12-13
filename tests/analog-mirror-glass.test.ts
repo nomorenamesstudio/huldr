@@ -45,4 +45,13 @@ describe('mirror glass', () => {
     };
     expect(diff(1)).toBeGreaterThan(diff(0) * 3);
   });
+
+  it('at Reach 1 cracks run to all four photo edges', () => {
+    const flat = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(100) };
+    const d = renderAll(flat, [BOX], S({ mirrorReach: 1, mirrorMaterial: 1 })).image.data;
+    const lit = (x: number, y: number): boolean => d[(y * W + x) * 4]! > 130; // a bright crack core
+    const row = (y: number): boolean => Array.from({ length: W }, (_, x) => lit(x, y)).some(Boolean);
+    const col = (x: number): boolean => Array.from({ length: H }, (_, y) => lit(x, y)).some(Boolean);
+    expect([row(1), row(H - 2), col(1), col(W - 2)]).toEqual([true, true, true, true]);
+  });
 });
