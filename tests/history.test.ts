@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHistory, snapshot, type EditState } from '../src/ui/history.ts';
-import { DEFAULTS, MELT_DEFAULTS, type Settings } from '../src/types.ts';
+import { DEFAULTS, ASCII_DEFAULTS, DITHER_DEFAULTS, MELT_DEFAULTS, type Settings } from '../src/types.ts';
 
 describe('createHistory', () => {
   it('undo() at the start returns null', () => {
@@ -81,5 +81,29 @@ describe('snapshot with Melt', () => {
     state.settings.melt!.reach = 0.1;
     expect(snap.settings.melt!.reach).toBe(0.8);
     expect(snap.settings.melt).not.toBe(MELT_DEFAULTS);
+  });
+});
+
+describe('snapshot with Dither and ASCII', () => {
+  it('keeps digital and private copies of dither and ascii', () => {
+    const settings: Settings = {
+      ...DEFAULTS,
+      digital: 'dither',
+      dither: { ...DITHER_DEFAULTS, palette: '4', size: 0.6 },
+      ascii: { ...ASCII_DEFAULTS, chars: 'kana', ink: 'colour' },
+    };
+    const state: EditState = { regions: [], settings, nextId: 1, selected: null };
+    const snap = snapshot(state, 'burn');
+
+    expect(snap.settings.digital).toBe('dither');
+    expect(snap.settings.dither).toEqual({ ...DITHER_DEFAULTS, palette: '4', size: 0.6 });
+    expect(snap.settings.ascii).toEqual({ ...ASCII_DEFAULTS, chars: 'kana', ink: 'colour' });
+
+    state.settings.dither!.palette = '8';
+    state.settings.ascii!.chars = 'binary';
+    expect(snap.settings.dither!.palette).toBe('4');
+    expect(snap.settings.ascii!.chars).toBe('kana');
+    expect(snap.settings.dither).not.toBe(DITHER_DEFAULTS);
+    expect(snap.settings.ascii).not.toBe(ASCII_DEFAULTS);
   });
 });

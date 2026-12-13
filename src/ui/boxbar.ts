@@ -17,7 +17,7 @@ export type BoxBarMode = 'glitch' | 'analog';
 
 export type BoxBar = {
   show(box: RectLike | null): void;
-  /** Re-roll is named after the technique's look: New glitch, New melt, or New burn / tear / scratch / shatter. */
+  /** Re-roll is named after the technique's look: New glitch, melt, dither, ascii, or New burn / tear / scratch / shatter. */
   setMode(mode: BoxBarMode, effect?: AnalogEffect, digital?: DigitalEffect): void;
 };
 
@@ -61,7 +61,7 @@ export function mountBoxBar(host: HTMLElement, opts: { onReroll(): void; onDelet
       effect = e ?? 'burn';
       el.dataset.mode = mode;
       el.classList.toggle('analog', mode === 'analog');
-      rerollLabel.textContent = mode === 'analog' ? (effect === 'mirror' ? 'New shatter' : `New ${effect}`) : digital === 'melt' ? 'New melt' : 'New glitch';
+      rerollLabel.textContent = mode === 'analog' ? (effect === 'mirror' ? 'New shatter' : `New ${effect}`) : `New ${digital ?? 'glitch'}`;
       reroll.setAttribute('aria-label', rerollLabel.textContent);
       // widths changed; re-place on the selected box
       if (!el.hidden) place();

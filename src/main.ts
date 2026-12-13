@@ -4,7 +4,7 @@ import type { FromWorker } from './protocol.ts';
 import { detectAvailable, detectEyes, scaleBoxes } from './detect/faces.ts';
 import { EXAMPLES, pickExamples } from './examples.ts';
 import { registerSW } from './sw-register.ts';
-import { ANALOG_DEFAULTS, DEFAULTS, MELT_DEFAULTS, type AnalogEffect, type Region, type Settings } from './types.ts';
+import { ANALOG_DEFAULTS, ASCII_DEFAULTS, DEFAULTS, DITHER_DEFAULTS, MELT_DEFAULTS, type AnalogEffect, type Region, type Settings } from './types.ts';
 import { mountBoxBar } from './ui/boxbar.ts';
 import { assignEffects } from './ui/effects.ts';
 import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
@@ -167,6 +167,8 @@ function restore(s: Snapshot): void {
   Object.assign(state.settings, s.settings); // in place: Look holds this object
   state.settings.analog = { ...s.settings.analog ?? ANALOG_DEFAULTS };
   state.settings.melt = { ...s.settings.melt ?? MELT_DEFAULTS };
+  state.settings.dither = { ...s.settings.dither ?? DITHER_DEFAULTS };
+  state.settings.ascii = { ...s.settings.ascii ?? ASCII_DEFAULTS };
   state.nextId = s.nextId;
   state.selected = s.selected;
   defaultEffect = s.defaultEffect;
