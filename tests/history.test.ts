@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createHistory } from '../src/ui/history.ts';
+import { createHistory, snapshot, type EditState } from '../src/ui/history.ts';
+import { DEFAULTS, MELT_DEFAULTS, type Settings } from '../src/types.ts';
 
 describe('createHistory', () => {
   it('undo() at the start returns null', () => {
@@ -65,5 +66,20 @@ describe('createHistory', () => {
     expect(h.undo()).toBeNull();
     h.push('x');
     expect(h.undo()).toBe('fresh');
+  });
+});
+
+describe('snapshot with Melt', () => {
+  it('keeps digital and a private copy of melt', () => {
+    const settings: Settings = { ...DEFAULTS, digital: 'melt', melt: { reach: 0.8, drip: 0.6, wobble: 0.4 } };
+    const state: EditState = { regions: [], settings, nextId: 1, selected: null };
+    const snap = snapshot(state, 'burn');
+
+    expect(snap.settings.digital).toBe('melt');
+    expect(snap.settings.melt).toEqual({ reach: 0.8, drip: 0.6, wobble: 0.4 });
+
+    state.settings.melt!.reach = 0.1;
+    expect(snap.settings.melt!.reach).toBe(0.8);
+    expect(snap.settings.melt).not.toBe(MELT_DEFAULTS);
   });
 });

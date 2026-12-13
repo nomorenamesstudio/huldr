@@ -1,4 +1,4 @@
-import type { AnalogEffect } from '../types.ts';
+import type { AnalogEffect, DigitalEffect } from '../types.ts';
 import { ICON } from './icons.ts';
 
 export type RectLike = { x: number; y: number; w: number; h: number };
@@ -17,8 +17,8 @@ export type BoxBarMode = 'glitch' | 'analog';
 
 export type BoxBar = {
   show(box: RectLike | null): void;
-  /** Re-roll is named after the technique's look: New glitch, or New burn / tear / scratch / shatter. */
-  setMode(mode: BoxBarMode, effect?: AnalogEffect): void;
+  /** Re-roll is named after the technique's look: New glitch, New melt, or New burn / tear / scratch / shatter. */
+  setMode(mode: BoxBarMode, effect?: AnalogEffect, digital?: DigitalEffect): void;
 };
 
 /** Floating bar on the selected box. Coordinates are host-local px. */
@@ -56,12 +56,12 @@ export function mountBoxBar(host: HTMLElement, opts: { onReroll(): void; onDelet
       el.hidden = false;
       place();
     },
-    setMode(m, e) {
+    setMode(m, e, digital) {
       mode = m;
       effect = e ?? 'burn';
       el.dataset.mode = mode;
       el.classList.toggle('analog', mode === 'analog');
-      rerollLabel.textContent = mode === 'analog' ? (effect === 'mirror' ? 'New shatter' : `New ${effect}`) : 'New glitch';
+      rerollLabel.textContent = mode === 'analog' ? (effect === 'mirror' ? 'New shatter' : `New ${effect}`) : digital === 'melt' ? 'New melt' : 'New glitch';
       reroll.setAttribute('aria-label', rerollLabel.textContent);
       // widths changed; re-place on the selected box
       if (!el.hidden) place();

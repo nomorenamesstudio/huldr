@@ -4,7 +4,7 @@ import type { FromWorker } from './protocol.ts';
 import { detectAvailable, detectEyes, scaleBoxes } from './detect/faces.ts';
 import { EXAMPLES, pickExamples } from './examples.ts';
 import { registerSW } from './sw-register.ts';
-import { ANALOG_DEFAULTS, DEFAULTS, type AnalogEffect, type Region, type Settings } from './types.ts';
+import { ANALOG_DEFAULTS, DEFAULTS, MELT_DEFAULTS, type AnalogEffect, type Region, type Settings } from './types.ts';
 import { mountBoxBar } from './ui/boxbar.ts';
 import { assignEffects } from './ui/effects.ts';
 import { mountDock, type DockTool, type EyesOptions } from './ui/dock.ts';
@@ -164,6 +164,7 @@ function restore(s: Snapshot): void {
   state.regions = copyRegions(s.regions); // fresh copies: later edits must not reach into the stored step
   Object.assign(state.settings, s.settings); // in place: Look holds this object
   state.settings.analog = { ...s.settings.analog ?? ANALOG_DEFAULTS };
+  state.settings.melt = { ...s.settings.melt ?? MELT_DEFAULTS };
   state.nextId = s.nextId;
   state.selected = s.selected;
   defaultEffect = s.defaultEffect;
@@ -216,7 +217,7 @@ const tools = mountTools(view, {
 function syncBoxBar(): void {
   const sel = state.regions.find((r) => r.id === state.selected);
   const mode = state.settings.technique === 'analog' ? 'analog' : 'glitch';
-  boxbar.setMode(mode, sel?.analog ?? defaultEffect);
+  boxbar.setMode(mode, sel?.analog ?? defaultEffect, state.settings.digital);
   boxbar.show(state.tool === 'paint' || state.tool === 'erase' ? null : tools.selectionRect());
 }
 view.onViewChange = () => {
@@ -255,6 +256,7 @@ const look = mountLook(editor, state.settings, {
     syncBoxBar();
     pushHistory(); // the effect seg reports here, not through onChange
   },
+  onDigital: () => syncBoxBar(),
   onShuffleAll: () => {
     for (const r of state.regions) delete r.seed; // "all" means the re-rolled boxes too
     requestRender(true);
@@ -319,8 +321,8 @@ let job = 0;
 let lastRenderJob = 0;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let dirty: Rect[] = [];
-const postedTechnique = new Map<number, Settings['technique']>(); // job -> technique it renders with
-let paintedTechnique: Settings['technique'];
+const postedTechnique = new Map<number, string>(); // job -> "technique:digital" it renders with
+let paintedTechnique: string | undefined;
 let pendingExport: { job: number; resolve(b: Uint8Array): void; reject(e: Error): void } | null = null;
 let pendingLoad: { resolve(d: { width: number; height: number }): void; reject(e: Error): void } | null = null;
 
@@ -405,11 +407,11 @@ function postRender(force = false): void {
   renderBusy(true);
   trackChanges();
   if (debugOn) {
-    dlog(`POST job ${job} ${state.settings.technique} ${state.W}x${state.H} regions: ${state.regions.map((r) => (r.kind === 'rect' ? `#${r.id} rect ${r.x},${r.y} ${r.w}x${r.h} ${r.analog}` : `#${r.id} brush ${r.blocks.reduce((n, v) => n + (v ? 1 : 0), 0)}blk ${r.analog}`)).join(' | ')}`);
+    dlog(`POST job ${job} ${state.settings.technique}/${state.settings.digital ?? 'glitch'} ${state.W}x${state.H} regions: ${state.regions.map((r) => (r.kind === 'rect' ? `#${r.id} rect ${r.x},${r.y} ${r.w}x${r.h} ${r.analog}` : `#${r.id} brush ${r.blocks.reduce((n, v) => n + (v ? 1 : 0), 0)}blk ${r.analog}`)).join(' | ')}`);
     postedAt.set(job, performance.now());
     watchdog(job);
   }
-  postedTechnique.set(job, state.settings.technique);
+  postedTechnique.set(job, `${state.settings.technique}:${state.settings.digital ?? 'glitch'}`);
   worker.postMessage({ type: 'render', job, regions: state.regions, settings: state.settings });
 }
 
@@ -451,7 +453,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     allChanged = false;
     renderBusy(false);
     // remember what this render paints BEFORE painting, so a paint that throws half-way is still undone next time;
-    // a Glitch <-> Analog switch repaints from scratch so no crop of the other technique can linger
+    // a technique or Digital effect switch repaints from scratch so no crop of the other look can linger
     const before = dirty;
     dirty = m.crops.map((c) => c.rect);
     const technique = postedTechnique.get(m.job);

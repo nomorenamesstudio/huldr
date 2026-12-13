@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANALOG_EFFECTS, ANALOG_SLIDERS, clampSetting, resetLook, SLIDERS, type AnalogSliderSpec, type SliderSpec } from '../src/ui/look.ts';
-import { ANALOG_DEFAULTS, DEFAULTS, type Settings } from '../src/types.ts';
+import { ANALOG_EFFECTS, ANALOG_SLIDERS, clampSetting, DIGITAL_EFFECTS, MELT_SLIDERS, resetLook, SLIDERS, type AnalogSliderSpec, type SliderSpec } from '../src/ui/look.ts';
+import { ANALOG_DEFAULTS, DEFAULTS, MELT_DEFAULTS, type Settings } from '../src/types.ts';
 
 const QUALITY_SPEC = { min: 70, max: 100, step: 1, default: 92 };
 const byKey = (key: SliderSpec['key'] | 'quality'): Pick<SliderSpec, 'min' | 'max' | 'step' | 'default'> => {
@@ -116,6 +116,31 @@ describe('Mirror in Look', () => {
   });
 });
 
+describe('Digital in Look', () => {
+  it('the Digital Effect segment is Glitch then Melt', () => {
+    expect(DIGITAL_EFFECTS.map(([v, text]) => [v, text])).toEqual([
+      ['glitch', 'Glitch'],
+      ['melt', 'Melt'],
+    ]);
+  });
+
+  it('Melt has Reach, Drip and Wobble sliders at 0..1 step 0.05', () => {
+    expect(MELT_SLIDERS.map((s) => [s.key, s.label])).toEqual([
+      ['reach', 'Reach'],
+      ['drip', 'Drip'],
+      ['wobble', 'Wobble'],
+    ]);
+    expect(MELT_SLIDERS.map((s) => s.default)).toEqual([0.35, 0.5, 0.3]);
+    for (const s of MELT_SLIDERS) expect(s).toMatchObject({ min: 0, max: 1, step: 0.05 });
+  });
+
+  it('MELT_DEFAULTS values sit on each grid', () => {
+    for (const spec of MELT_SLIDERS) {
+      expect(clampSetting(spec, MELT_DEFAULTS[spec.key])).toBe(MELT_DEFAULTS[spec.key]);
+    }
+  });
+});
+
 describe('resetLook', () => {
   it("restores technique 'glitch' and a fresh copy of ANALOG_DEFAULTS (not shared)", () => {
     const s: Settings = { ...DEFAULTS, technique: 'analog', analog: { ...ANALOG_DEFAULTS, burnSize: 1, scratchWidth: 0 } };
@@ -129,5 +154,15 @@ describe('resetLook', () => {
     expect(ANALOG_DEFAULTS.burnSize).toBe(0.5);
     resetLook(s);
     expect(s.analog).toEqual(ANALOG_DEFAULTS);
+  });
+
+  it("restores digital 'glitch' and a fresh copy of MELT_DEFAULTS (not shared)", () => {
+    const s: Settings = { ...DEFAULTS, digital: 'melt', melt: { reach: 1, drip: 0, wobble: 1 } };
+    resetLook(s);
+    expect(s.digital).toBe('glitch');
+    expect(s.melt).toEqual(MELT_DEFAULTS);
+    expect(s.melt).not.toBe(MELT_DEFAULTS);
+    s.melt!.reach = 0;
+    expect(MELT_DEFAULTS.reach).toBe(0.35);
   });
 });
