@@ -13,6 +13,7 @@ import { shapeMask, shapeOf, shapeRect } from './shape.ts';
 import { applyAnalog, effectOf, sanitizeAnalog } from '../analog/apply.ts';
 import { applyMirror } from '../analog/mirror/index.ts';
 import { mergeTouching, splitBurnPatches } from '../analog/merge.ts';
+import { applyMelt } from './melt.ts';
 import { MCU, type Region, type Settings, MAX_SCALE } from '../types.ts';
 
 /**
@@ -110,6 +111,12 @@ export function applyRegion(out: Img, region: Region, s: Settings): Rect | null 
 export function renderAll(source: Img, regions: Region[], s: Settings): { image: Img; dirty: Rect[] } {
   const image = cloneImg(source);
   const dirty: Rect[] = [];
+  // Melt is one joint pass over every box, like Mirror: wipe all, then melt each
+  if (s.technique !== 'analog' && s.digital === 'melt') {
+    const rect = applyMelt(image, regions, s);
+    if (rect !== null) dirty.push(rect);
+    return { image, dirty };
+  }
   // trust boundary: analog settings arrive over the worker protocol; sanitize once for every region
   const settings: Settings = s.technique === 'analog' ? { ...s, analog: sanitizeAnalog(s.analog) } : s;
   let todo: Region[] = regions;
