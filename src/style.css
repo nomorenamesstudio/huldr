@@ -34,7 +34,8 @@
 }
 
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; }
+/* no page pinch-zoom: a zoomed page with the Look sheet closed leaves only the photo zoomable, so the UI can never be zoomed back out */
+html, body { height: 100%; touch-action: pan-x pan-y; }
 body {
   background: var(--graphite);
   color: var(--bone);
