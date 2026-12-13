@@ -55,4 +55,18 @@ describe('mirror glass', () => {
     const all = (n: number): number[] => Array.from({ length: n }, (_, i) => i), edge = (n: number): number[] => [0, 1, 2, 3, 4, 5].map((i) => n - 1 - i);
     expect([band(all(W), [0, 1, 2, 3, 4, 5]), band(all(W), edge(H)), band([0, 1, 2, 3, 4, 5], all(H)), band(edge(W), all(H))]).toEqual([true, true, true, true]);
   });
+
+  it('near max Missing whole panes fall out, far from the box', () => {
+    const flat = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(150) };
+    const farDark = (missing: number): number => {
+      const d = renderAll(flat, [BOX], S({ mirrorReach: 1, mirrorMaterial: 1, mirrorMissing: missing })).image.data;
+      let n = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+        if (Math.hypot(x - 320, y - 225) > 160 && d[(y * W + x) * 4]! < 50) n++;
+      return n;
+    };
+    expect(farDark(0.4)).toBe(0);
+    expect(farDark(1)).toBeGreaterThan(2000);
+  });
 });
+
