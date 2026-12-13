@@ -14,12 +14,14 @@ import type { Impact } from './impacts.ts';
  */
 
 type P = { x: number; y: number };
+/** a ring crack across one wedge, A (on its left radial) - m - B (on its right); aA, am: angles of A, m */
+type Chord = { A: P; m: P; B: P; aA: number; am: number };
 type Stroke = { pts: P[]; w0: number; w1: number; a: number };
 type Facet = { u: number; t: number; ox: number; oy: number; b: number; frost: number; gone: boolean };
 type Web = {
   cx: number; cy: number; rx: number; ry: number; S: number; R: number; seed: number;
   radials: P[][]; ang: Float32Array[]; lens: number[];
-  chords: { A: P; m: P; B: P }[][];
+  chords: Chord[][];
   facets: Facet[]; bins: number[][]; margin: number;
   lim: Float32Array; // crush outline by angle (LIM_N steps)
   pane: Float64Array; // per pane: ox, oy, cos, sin, brightness, 1/zoom, fallen out (NaN = not yet made)
@@ -44,10 +46,12 @@ const mod = (v: number): number => {
   return v;
 };
 
-/** does segment (x0,y0)-(x1,y1) cross segment p-q */
-function crosses(x0: number, y0: number, x1: number, y1: number, p: P, q: P): boolean {
-  const o = (ax: number, ay: number, bx: number, by: number, X: number, Y: number): number => (bx - ax) * (Y - ay) - (by - ay) * (X - ax);
-  return o(p.x, p.y, q.x, q.y, x0, y0) * o(p.x, p.y, q.x, q.y, x1, y1) < 0 && o(x0, y0, x1, y1, p.x, p.y) * o(x0, y0, x1, y1, q.x, q.y) < 0;
+/** is (x, y) at angle th on the far side of chord c from the impact (cx, cy) */
+function pastChord(c: Chord, cx: number, cy: number, x: number, y: number, th: number): boolean {
+  const left = mod(th - c.aA) < mod(c.am - c.aA);
+  const p = left ? c.A : c.m, q = left ? c.m : c.B;
+  const o = (X: number, Y: number): number => (q.x - p.x) * (Y - p.y) - (q.y - p.y) * (X - p.x);
+  return o(x, y) * o(cx, cy) < 0;
 }
 
 /** jagged, roughly radial polyline from p along angle th */
@@ -124,7 +128,7 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
   radials.sort((p, q) => Math.atan2(p[2]!.y - cy, p[2]!.x - cx) - Math.atan2(q[2]!.y - cy, q[2]!.x - cx));
 
   // sparse chord rings, mostly near the centre; a pane's ring test uses the same bent chord
-  const chords: { A: P; m: P; B: P }[][] = radials.map(() => []);
+  const chords: Chord[][] = radials.map(() => []);
   const rings = 2 + Math.round(4 * k) + rng.randrange(2);
   for (let j = 0; j < rings; j++) {
     const f = 0.12 + 0.55 * Math.pow((j + 1) / rings, 1.6);
@@ -135,7 +139,7 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
       const L = Math.hypot(B.x - A.x, B.y - A.y);
       const m = { x: (A.x + B.x) / 2 + (rng.random() - 0.5) * 0.15 * L, y: (A.y + B.y) / 2 + (rng.random() - 0.5) * 0.15 * L };
       strokes.push({ pts: [A, m, B], w0: (1.0 + 0.5 * g) * px, w1: (0.8 + 0.4 * g) * px, a: 0.7 });
-      chords[i]!.push({ A, m, B });
+      chords[i]!.push({ A, m, B, aA: Math.atan2(A.y - cy, A.x - cx), am: Math.atan2(m.y - cy, m.x - cx) });
     }
   }
   // fine radials in the crush
@@ -394,7 +398,10 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
       const fall = Math.max(0, ef) * zone * (1 - 0.5 * Math.min(1, rr / w.R));
       if (fall <= 0) continue;
       let ring = 0;
-      for (const c of w.chords[L]!) if (crosses(w.cx, w.cy, x, y, c.A, c.m) || crosses(w.cx, w.cy, x, y, c.m, c.B)) ring++;
+      // a pixel is past a chord when it sits on the far side (from the impact) of the chord half
+      // under its angle; the half's line runs on to the radials, so the pane border follows
+      // the drawn chord right up to the jagged cracks (a straight ray from the impact would not)
+      for (const c of w.chords[L]!) if (pastChord(c, w.cx, w.cy, x, y, th)) ring++;
       const cell = L * 32 + ring;
       // per-pane offset, twist and brightness, computed once per pane
       const ci = cell * 7;
@@ -412,7 +419,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
         const radii = w.chords[L]!.map((c) => Math.hypot(c.m.x - w.cx, c.m.y - w.cy)).sort((p, q) => p - q);
         const outer = radii[ring];
         const closed = outer !== undefined && outer * 1.15 < Math.min(w.lens[L]!, w.lens[Rt]!);
-        w.pane[ci + 6] = closed && hash(cell, w.seed + 5) < paneGone * Math.pow(0.6, ring) ? 1 : 0;
+        w.pane[ci + 6] = closed && hash(cell, w.seed + 5) < paneGone * Math.pow(0.8, ring) ? 1 : 0;
       }
       if (w.pane[ci + 6] === 1) {
         const n = 0.96 + 0.08 * valueNoise(x / 40, y / 40, w.seed);
