@@ -34,8 +34,10 @@
 }
 
 * { box-sizing: border-box; margin: 0; }
-/* no page pinch-zoom: a zoomed page with the Look sheet closed leaves only the photo zoomable, so the UI can never be zoomed back out */
-html, body { height: 100%; touch-action: pan-x pan-y; }
+/* no page zoom (pinch or double-tap): a zoomed page with the Look sheet closed leaves only the photo zoomable, so the UI can never be zoomed back out.
+   On every element, not just body: touch-action is not inherited and Safari checks the tapped element's own value for double-tap zoom */
+* { touch-action: pan-x pan-y; }
+html, body { height: 100%; }
 body {
   background: var(--graphite);
   color: var(--bone);
@@ -404,10 +406,10 @@ body.iab #app { height: calc(100dvh - var(--iab-h, 0px)); }
   }
   .sheet.look.open { transform: none; opacity: 1; transition: transform 0.2s var(--ease), opacity 0.2s; }
   .sheet.look .grab { display: none; }
-  .sheet.look .drag-zone { cursor: auto; touch-action: auto; }
+  .sheet.look .drag-zone { cursor: auto; touch-action: pan-x pan-y; }
   .sheet.look { padding-bottom: 16px; }
   .sheet.look .rows { padding-bottom: 0; }
-  .sheet.save .drag-zone { cursor: auto; touch-action: auto; }
+  .sheet.save .drag-zone { cursor: auto; touch-action: pan-x pan-y; }
   .sheet.look .row { padding: 8px 0; }
 
   .sheet.save {
