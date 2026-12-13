@@ -195,30 +195,47 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
   return { cx, cy, rx, ry, S, R, seed: imp.seed, radials, ang, lens, chords, facets, bins, margin: 0.12 * Math.min(rx / 1.25, ry / 1.35), lim, last: 0, pane: new Float64Array(radials.length * 32 * 6).fill(NaN) };
 }
 
-/** max-coverage AA polyline into a 0..255 coverage map over the canvas */
-function strokeInto(map: Uint8Array, cw: number, ch: number, ox: number, oy: number, s: Stroke, hard: number, wScale: number, aScale: number, dx: number, dy: number): void {
-  const n = s.pts.length;
+/**
+ * max-coverage AA polyline into a 0..255 coverage map over the canvas. Unless `hard` is 1, a
+ * real crack's irregularity rides along its length (in px, so it is scale-free): the line
+ * wanders sub-pixel off its path, thins and thickens, and its brightness breaks into glints
+ * and near-gaps, so it doesn't read as a drawn vector line.
+ */
+function strokeInto(map: Uint8Array, cw: number, ch: number, ox: number, oy: number, s: Stroke, hard: number, wScale: number, aScale: number, dx: number, dy: number, px = 1): void {
+  const n = s.pts.length, soft = 1 - hard, sd = s.w0 * 13;
+  let run = 0; // arc length so far (px)
   for (let i = 0; i < n - 1; i++) {
     const p = s.pts[i]!, q = s.pts[i + 1]!;
     const ax = p.x + dx - ox, ay = p.y + dy - oy, bx = q.x + dx - ox, by = q.y + dy - oy;
     const wa = (s.w0 + (s.w1 - s.w0) * (i / (n - 1))) * wScale, wb = (s.w0 + (s.w1 - s.w0) * ((i + 1) / (n - 1))) * wScale;
-    const r = Math.max(wa, wb) / 2 + 1;
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1, L = Math.sqrt(L2);
+    const r = Math.max(wa, wb) * 0.8 + 1 + px;
     const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(cw - 1, Math.ceil(Math.max(ax, bx) + r));
     const y0 = Math.max(0, Math.floor(Math.min(ay, by) - r)), y1 = Math.min(ch - 1, Math.ceil(Math.max(ay, by) + r));
-    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
         let t = ((x - ax) * vx + (y - ay) * vy) / L2;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const ex = x - ax - vx * t, ey = y - ay - vy * t;
-        const hw = (wa + (wb - wa) * t) / 2;
-        const cov = Math.min(1, Math.max(0, hw + 0.5 - Math.sqrt(ex * ex + ey * ey)));
+        const sAt = (run + t * L) / px;
+        let cross = (vx * (y - ay) - vy * (x - ax)) / L, along = 0;
+        let wMul = 1, glint = 1;
+        if (soft > 0) {
+          cross -= (valueNoise(sAt / 1.8, sd, 11) - 0.5) * 0.9 * px * soft; // sub-pixel wander
+          wMul = 0.55 + 0.9 * valueNoise(sAt / 7, sd, 12); // thins and thickens
+          // glints and near-gaps: a slow swell times a fast flicker, contrast pushed apart
+          const g1 = valueNoise(sAt / 40, sd, 5), g2 = valueNoise(sAt / 4, sd, 13);
+          glint = Math.min(1.3, Math.pow(g1 * (0.45 + 0.75 * g2), 1.7) * 2.4);
+        }
+        if (t <= 0 || t >= 1) along = t <= 0 ? -((x - ax) * vx + (y - ay) * vy) / L : ((x - bx) * vx + (y - by) * vy) / L;
+        const dist = Math.sqrt(cross * cross + along * along);
+        const hw = ((wa + (wb - wa) * t) / 2) * wMul;
+        const cov = Math.min(1, Math.max(0, hw + 0.5 - dist));
         if (cov <= 0) continue;
-        // brightness wanders along a crack: parts nearly vanish, parts glint
-        const v = Math.round(255 * cov * s.a * aScale * (hard + (1 - hard) * valueNoise((i + t) * 0.7, s.w0 * 13, 5)));
+        const v = Math.round(Math.min(255, 255 * cov * s.a * aScale * (hard + soft * glint)));
         const kk = y * cw + x;
         if (v > map[kk]!) map[kk] = v;
       }
+    run += L;
   }
 }
 
@@ -385,11 +402,11 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
 
   // cracks: a tight soft shadow and a bright core (no wide sheen: it read as a halo) that lightens what is under it
   const shadow = new Uint8Array(cw * ch), core = new Uint8Array(cw * ch);
-  const hard = 0.2 + 0.25 * g;
+  const hard = 0.08 + 0.12 * g; // little steady brightness: cracks mostly glint
   const drng = new Rng(webs[0]!.seed ^ 0x5bd1e995);
   for (const st of strokes) {
-    strokeInto(shadow, cw, ch, canvas.x0, canvas.y0, st, hard, 1.0, 0.07 + 0.13 * g, 0.7 * px, 0.7 * px);
-    strokeInto(core, cw, ch, canvas.x0, canvas.y0, st, hard, 1, 1, 0, 0);
+    strokeInto(shadow, cw, ch, canvas.x0, canvas.y0, st, hard, 1.3, 0.12 + 0.16 * g, 0.8 * px, 0.6 * px, px);
+    strokeInto(core, cw, ch, canvas.x0, canvas.y0, st, hard, 0.8, 1, 0, 0, px);
   }
   // glass dust around each impact
   for (const w of webs) {
