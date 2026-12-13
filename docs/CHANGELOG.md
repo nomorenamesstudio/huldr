@@ -6,6 +6,7 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 - 2026-12-13 Feature: Melt, a second Digital style (Glitch is now under Digital): the photo above the box melts down over it in thin datamosh strands with long drips. Reach, Drip, Wobble, Taper (square or pointed ends) and Sort (pixel-sorted gradients inside the drips).
 - 2026-12-13 Feature: two more Digital styles. Dither turns the face into a dot pattern (B&W or photo colours) that spills into the photo; ASCII turns it into characters, from symbols to binary and Japanese kana.
+- 2026-12-13 Fix: on phones the photo can be moved and zoomed while Look is open; a tap on the photo still closes Look.
 
 ## 0.3.1 (2026-12-13)
 
