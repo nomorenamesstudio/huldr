@@ -4,9 +4,28 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.3.0 (2026-12-13)
+
+Analog gets a fourth style: Mirror, a shattered mirror over the face.
+
+- **Mirror:** an impact point crushes the box into tiny splinters, so nothing of the face survives, and cracks run out from it across the photo. Each pane of glass shifts, twists and tilts a little, as real broken mirrors do.
+- **Plastic or Glass:** Plastic barely moves and keeps the cracks soft; Glass throws the panes about and cracks harder.
+- **Reach, Missing, Shatter:** Reach runs the cracks from just around the box out to every edge of the photo. Missing lets shards fall out to the dark backing, whole panes near the top of the slider. Shatter sets how fine the break is.
+- **Boxes and strokes:** a box gets one impact that covers it; a painted strip gets a row of small impacts.
+- **Fresh examples:** the start screen shows three of eight example photos, a new pick on every load.
+
+<details>
+<summary>Development log for 0.3.0</summary>
+
 - 2026-12-13 Feature: the start screen shows three of eight example photos, a fresh random pick on every load.
+- 2026-12-13 Fix: Mirror pane borders follow the drawn cracks exactly, so fallen-out panes no longer leave needle-shaped holes; no cracks or dust are drawn over fallen-out glass.
+- 2026-12-13 Feature: Mirror at high Missing drops whole panes, not just splinters.
+- 2026-12-13 Feature: Mirror cracks glint and fade along their length instead of reading as drawn lines; no halo around them.
+- 2026-12-13 Feature: Mirror at full Reach runs its cracks to every photo edge, and panes tilt in depth more as Reach grows.
+- 2026-12-13 Feature: Mirror's Material switch (Plastic / Glass); Reach now only sets how far cracks run.
 - 2026-12-12 Feature: Mirror, a broken-mirror censor style with Reach, Missing and Shatter.
 - 2026-12-05 Feature: `?debug` adds a "copy scene" button that copies the drawn boxes, strokes, settings and seeds as JSON, to replay the same scene in another build.
+</details>
 
 ## 0.2.2 (2026-12-05)
 
