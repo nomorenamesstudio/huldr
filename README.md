@@ -29,12 +29,16 @@ One thing you can’t tune is the erase. No slider can weaken it, on purpose. Ev
 </table>
 <p align="center"><sub>Example photos by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a>, <a href="https://unsplash.com/photos/0fN7Fxv1eWA">Rachel McDermott</a> and <a href="https://unsplash.com/photos/9ooMr_r7BlY">Blake Carpenter</a> on Unsplash</sub></p>
 
+## Digital
+
+Besides Glitch, Digital has three more styles. Melt drags the photo down over the face in datamosh drips, Dither turns it into a dot pattern in black and white or a few photo colours, and ASCII turns it into characters, kana included. Each has its own settings in Look.
+
 ## Analog
 
 When a glitch isn't the mood, Analog damages the print instead. Burn melts a charred hole through the photo, Tear rips the piece out to the dark page behind, Scratch-out keys the person away in frantic key scratches, and Mirror shatters the glass over the face, crushing it into splinters while cracks run out across the photo. (Seven years of bad luck not included.) Each has its own settings in Look, and every edit still has Undo and Redo. Underneath, the erase is the same one Glitch uses.
 
-<p align="center"><img src="docs/images/analog-grid.jpg" alt="Four portraits in a two by two grid, each with the eyes gone: burned through to a dark hole with a charred rim on a woman against a yellow wall, torn out to a ragged white paper edge on a man in a black beanie, scratched out in a burst of white key marks on a woman in a striped shirt, and shattered like a broken mirror on a black and white portrait, with splinters over the eyes, cracks running out across the photo and a few shards fallen out to the dark backing" width="100%"></p>
-<p align="center"><sub>Burn, Tear, Scratch-out and Mirror. Photos by <a href="https://unsplash.com/photos/CGKYNN3uuVo">Filipp Romanovski</a>, <a href="https://unsplash.com/photos/D6t70k8F28w">Jessica Radanavong</a>, <a href="https://unsplash.com/photos/QXevDflbl8A">Štefan Štefančík</a> and <a href="https://unsplash.com/photos/0fN7Fxv1eWA">Rachel McDermott</a> on Unsplash</sub></p>
+<p align="center"><img src="docs/images/styles-grid.jpg" alt="Eight versions of the same portrait in a four by two grid, the eyes covered in every one: glitched into smeared pixel bands, melted into vertical datamosh drips, reduced to a black and white dot pattern spilling past the box, typed over with kana characters, burned through to a charred hole, scratched out in a burst of white key marks, torn out to a ragged white paper edge, and shattered like broken glass with cracks running out across the photo" width="100%"></p>
+<p align="center"><sub>Glitch, Melt, Dither and ASCII; Burn, Scratch-out, Tear and Mirror. Photo by <a href="https://unsplash.com/photos/xmSWVeGEnJw">Good Faces</a> on Unsplash</sub></p>
 
 ## Why it exists
 
