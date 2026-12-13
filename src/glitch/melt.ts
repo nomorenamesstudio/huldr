@@ -14,7 +14,10 @@ const PULL_SPAN = 1.5; // added by the column's noise
 const NOISE_DEPTH = 0.35; // column frequency for the ragged front
 const NOISE_PULL = 0.5; // column frequency for the downward pull
 const NOISE_WOBBLE = 0.7; // block-row frequency for the sideways wobble
-const WEAR_DRIFT = 2; // max per-channel colour drift per move
+const WEAR_SHIFT = 6; // each move pulls a pixel 1/2^WEAR_SHIFT toward its block mean (light wear)
+const WEAR_KEEP = (1 << WEAR_SHIFT) - 1;
+const WEAR_HALF = 1 << (WEAR_SHIFT - 1);
+const WEAR_DRIFT = 1; // max per-channel colour drift per move
 const PASS_MIN = 10;
 const PASS_MAX = 30;
 
@@ -192,9 +195,9 @@ export function applyMelt(out: Img, regions: Region[], s: Settings): Rect | null
             let src = ((syl + yy) * bw + sxl) * 4;
             let dst = (((y - br.y0) + yy) * bw + (col.x0 - br.x0)) * 4;
             for (let xx = 0; xx < cw; xx++) {
-              write[dst] = ((3 * read[src] + mr + 2) >> 2) + dr;
-              write[dst + 1] = ((3 * read[src + 1] + mg + 2) >> 2) + dg;
-              write[dst + 2] = ((3 * read[src + 2] + mb + 2) >> 2) + db;
+              write[dst] = ((WEAR_KEEP * read[src] + mr + WEAR_HALF) >> WEAR_SHIFT) + dr;
+              write[dst + 1] = ((WEAR_KEEP * read[src + 1] + mg + WEAR_HALF) >> WEAR_SHIFT) + dg;
+              write[dst + 2] = ((WEAR_KEEP * read[src + 2] + mb + WEAR_HALF) >> WEAR_SHIFT) + db;
               write[dst + 3] = read[src + 3];
               src += 4;
               dst += 4;
