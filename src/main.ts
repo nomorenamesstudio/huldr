@@ -159,6 +159,8 @@ const activePointers = new Set<number>();
 window.addEventListener('pointerdown', (e) => activePointers.add(e.pointerId), true);
 for (const t of ['pointerup', 'pointercancel'] as const) window.addEventListener(t, (e) => activePointers.delete(e.pointerId), true);
 window.addEventListener('blur', () => activePointers.clear()); // a pointer lost outside the window must not wedge undo
+// iOS Safari ignores user-scalable=no and touch-action for pinch; its gesture events are the only page-zoom block (the photo's own zoom uses pointer events, so it is unaffected)
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 function restore(s: Snapshot): void {
   state.regions = copyRegions(s.regions); // fresh copies: later edits must not reach into the stored step

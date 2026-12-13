@@ -4,6 +4,18 @@ All notable changes to huldr are recorded here. Each entry is dated and tagged F
 
 ## Unreleased
 
+## 0.3.1 (2026-12-13)
+
+On phones the page no longer zooms, so you can't get stuck in a zoomed-in screen.
+
+- **No page zoom:** pinching or double-tapping the controls used to zoom the whole page, and with the Look panel closed there was no way back out. Pinch and double-tap now zoom only the photo.
+
+<details>
+<summary>Development log for 0.3.1</summary>
+
+- 2026-12-13 Fix: pinch and double-tap no longer zoom the page on phones; only the photo zooms.
+</details>
+
 ## 0.3.0 (2026-12-13)
 
 Analog gets a fourth style: Mirror, a shattered mirror over the face. Seven years of bad luck not included.
