@@ -22,7 +22,7 @@ type Web = {
   chords: { A: P; m: P; B: P }[][];
   facets: Facet[]; bins: number[][]; margin: number;
   lim: Float32Array; // crush outline by angle (LIM_N steps)
-  pane: Float64Array; // per pane: ox, oy, cos, sin, brightness, 1/zoom (NaN = not yet made)
+  pane: Float64Array; // per pane: ox, oy, cos, sin, brightness, 1/zoom, fallen out (NaN = not yet made)
   last: number; // wedge found for the previous pixel (row scans hit it almost always)
 };
 export type MirrorImpact = Impact & { seed: number };
@@ -192,7 +192,7 @@ function buildWeb(imp: MirrorImpact, a: Required<Pick<AnalogSettings, 'mirrorRea
     const along = rx >= ry ? Math.abs(Math.cos(th)) : Math.abs(Math.sin(th));
     lim[i] = 1.0 + extra * (0.3 + 0.7 * along);
   }
-  return { cx, cy, rx, ry, S, R, seed: imp.seed, radials, ang, lens, chords, facets, bins, margin: 0.12 * Math.min(rx / 1.25, ry / 1.35), lim, last: 0, pane: new Float64Array(radials.length * 32 * 6).fill(NaN) };
+  return { cx, cy, rx, ry, S, R, seed: imp.seed, radials, ang, lens, chords, facets, bins, margin: 0.12 * Math.min(rx / 1.25, ry / 1.35), lim, last: 0, pane: new Float64Array(radials.length * 32 * 7).fill(NaN) };
 }
 
 /**
@@ -293,6 +293,8 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
 
   const shiftMax = (1.5 + 34 * Math.pow(g, 1.4)) * px, rotMax = 0.003 + 0.035 * g * g;
   // depth: a pane tilted toward or away from the viewer shows the photo zoomed in or out
+  // whole panes start falling out past Missing 0.5
+  const paneGone = 0.5 * Math.pow(Math.max(0, (a.mirrorMissing - 0.5) / 0.5), 1.3);
   const zMax = 0.06 * Math.pow(a.mirrorReach, 1.2) * (0.3 + 0.7 * g);
   const refl = (v: number, n: number): number => { v = Math.round(v); if (v < 0) v = -v; if (v >= n) v = 2 * n - 2 - v; return v < 0 ? 0 : v >= n ? n - 1 : v; };
 
@@ -393,7 +395,7 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
       for (const c of w.chords[L]!) if (crosses(w.cx, w.cy, x, y, c.A, c.m) || crosses(w.cx, w.cy, x, y, c.m, c.B)) ring++;
       const cell = L * 32 + ring;
       // per-pane offset, twist and brightness, computed once per pane
-      const ci = cell * 6;
+      const ci = cell * 7;
       if (Number.isNaN(w.pane[ci]!)) {
         const phi = (hash(cell, w.seed + 2) - 0.5) * 2 * rotMax;
         w.pane[ci] = (hash(cell, w.seed) - 0.5) * 2 * shiftMax;
@@ -402,6 +404,18 @@ export function shatter(out: Img, canvas: Rect, impacts: MirrorImpact[], hidden:
         w.pane[ci + 3] = Math.sin(phi);
         w.pane[ci + 4] = hash(cell, w.seed + 3) - 0.5;
         w.pane[ci + 5] = 1 / (1 + (hash(cell, w.seed + 4) - 0.5) * 2 * zMax);
+        // near max Missing whole panes fall out too, inner ones first; only panes closed on all
+        // sides by drawn cracks (an outer chord, both radials running past it), so a hole never
+        // ends in unbroken glass
+        const radii = w.chords[L]!.map((c) => Math.hypot(c.m.x - w.cx, c.m.y - w.cy)).sort((p, q) => p - q);
+        const outer = radii[ring];
+        const closed = outer !== undefined && outer * 1.15 < Math.min(w.lens[L]!, w.lens[Rt]!);
+        w.pane[ci + 6] = closed && hash(cell, w.seed + 5) < paneGone * Math.pow(0.6, ring) ? 1 : 0;
+      }
+      if (w.pane[ci + 6] === 1) {
+        const n = 0.96 + 0.08 * valueNoise(x / 40, y / 40, w.seed);
+        for (let c = 0; c < 3; c++) o.data[k * 4 + c] = DARK[c]! * n;
+        continue;
       }
       const ox = w.pane[ci]!, oy = w.pane[ci + 1]!, z = w.pane[ci + 5]!;
       const cs = w.pane[ci + 2]! * z, sn = w.pane[ci + 3]! * z;
