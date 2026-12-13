@@ -65,6 +65,12 @@ describe('mirror glass', () => {
         if (Math.hypot(x - 320, y - 225) > 160 && d[(y * W + x) * 4]! < 50) n++;
       return n;
     };
+    // no crack drawn over fallen-out glass: a crack over the dark backing would land between
+    // backing (~30) and the grey glass (~150); only the holes' anti-aliased rims may
+    const d = renderAll(flat, [BOX], S({ mirrorReach: 1, mirrorMaterial: 1, mirrorMissing: 1 })).image.data;
+    let between = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i]! >= 40 && d[i]! < 100) between++;
+    expect(between).toBeLessThan(300);
     expect(farDark(0.4)).toBe(0);
     expect(farDark(1)).toBeGreaterThan(2000);
   });
