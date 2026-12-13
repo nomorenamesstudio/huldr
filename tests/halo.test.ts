@@ -113,3 +113,65 @@ describe('haloOf', () => {
     }
   });
 });
+
+describe('haloOf shape (Owner request: Shape)', () => {
+  const box: RectRegion = { id: 1, kind: 'rect', x: 120, y: 80, w: 80, h: 40 };
+  const c = coreOf(box, W, H, MCU)!;
+
+  /** Perimeter pixels of the halo rect where the strength is above 0. */
+  function edge(seed: number): { reached: Set<string>; total: number } {
+    const { strength, rect } = haloOf(c, W, H, 1, 0, seed, 1);
+    const rw = rect.x1 - rect.x0;
+    const at = (x: number, y: number) => strength[(y - rect.y0) * rw + x - rect.x0] > 0;
+    const reached = new Set<string>();
+    for (let x = rect.x0; x < rect.x1; x++)
+      for (const y of [rect.y0, rect.y1 - 1]) if (at(x, y)) reached.add(`${x},${y}`);
+    for (let y = rect.y0; y < rect.y1; y++)
+      for (const x of [rect.x0, rect.x1 - 1]) if (at(x, y)) reached.add(`${x},${y}`);
+    return { reached, total: 2 * (rect.x1 - rect.x0) + 2 * (rect.y1 - rect.y0) - 4 };
+  }
+
+  it('shape 0 is byte-identical to today (the optional parameter)', () => {
+    const before = haloOf(c, W, H, 1, 0.6, 11);
+    const zero = haloOf(c, W, H, 1, 0.6, 11, 0);
+    expect(zero.rect).toEqual(before.rect);
+    expect(zero.strength).toEqual(before.strength);
+  });
+
+  it('at every shape hidden pixels are 1, values stay in [0,1] and the rect is unchanged', () => {
+    const ref = haloOf(c, W, H, 1, 0.6, 7);
+    for (const shape of [0, 0.25, 0.5, 0.75, 1]) {
+      const { strength, rect } = haloOf(c, W, H, 1, 0.6, 7, shape);
+      expect(rect, `shape ${shape}: rect`).toEqual(ref.rect);
+      const rw = rect.x1 - rect.x0;
+      expect(strength.length).toBe((rect.x1 - rect.x0) * (rect.y1 - rect.y0));
+      let outOfRange = 0;
+      let hiddenNotOne = 0;
+      for (let y = rect.y0; y < rect.y1; y++)
+        for (let x = rect.x0; x < rect.x1; x++) {
+          const s = strength[(y - rect.y0) * rw + x - rect.x0];
+          if (s < 0 || s > 1) outOfRange++;
+          if (inHide(c, x, y) && s !== 1) hiddenNotOne++;
+        }
+      expect(outOfRange, `shape ${shape}: strengths outside [0,1]`).toBe(0);
+      expect(hiddenNotOne, `shape ${shape}: hidden pixels below 1`).toBe(0);
+    }
+  });
+
+  it('shape 1 is deterministic per seed and differs between seeds', () => {
+    const a = haloOf(c, W, H, 1, 0.6, 21, 1);
+    const b = haloOf(c, W, H, 1, 0.6, 21, 1);
+    expect(b.strength).toEqual(a.strength);
+    const other = haloOf(c, W, H, 1, 0.6, 22, 1);
+    expect(other.strength).not.toEqual(a.strength);
+  });
+
+  it('shape 1 is not box-like: under 50% of the rect edge is reached, and seeds move it', () => {
+    const a = edge(31);
+    const b = edge(32);
+    expect(a.reached.size, 'a lobe reaches the rect edge').toBeGreaterThan(0);
+    expect(a.reached.size / a.total, 'edge reached fraction').toBeLessThan(0.5);
+    expect(b.reached.size / b.total, 'edge reached fraction').toBeLessThan(0.5);
+    expect([...b.reached], 'the reached edge moves with the seed').not.toEqual([...a.reached]);
+  });
+});

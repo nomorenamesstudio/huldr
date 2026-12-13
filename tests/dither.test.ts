@@ -104,6 +104,24 @@ describe('dither detail independence and determinism', () => {
       expect(again.dirty, 'deterministic: dirty rects').toEqual(refRender.dirty);
     });
   }
+
+  for (const [label, region] of [
+    ['rect', RECT],
+    ['brush 2 patches', BRUSH],
+  ] as const) {
+    it(`detail independence + deterministic at Shape 1 (${label})`, () => {
+      const src = noisyImg(W, H, 36);
+      const s = dither(7, { shape: 1, overflow: 1, palette: '4', pattern: 'diffuse' });
+      const core = coreOf(region, W, H, MCU)!;
+      const refRender = renderAll(src, [region], s);
+      const ref = refRender.image;
+
+      const perturbed = cloneImg(src);
+      perturbCells(perturbed, core, eraseCell(core));
+      expect(renderAll(perturbed, [region], s).image.data, 'detail independence').toEqual(ref.data);
+      expect(renderAll(src, [region], s).image.data, 'deterministic').toEqual(ref.data);
+    });
+  }
 });
 
 describe('dither containment', () => {
@@ -207,7 +225,11 @@ describe('dither sanitize and robustness', () => {
       pattern: 'diffuse',
       overflow: 0.4,
       ragged: 0.6,
+      shape: 0,
     });
+    expect(sanitizeDither({ shape: 9 }).shape).toBe(1);
+    expect(sanitizeDither({ shape: -1 }).shape).toBe(0);
+    expect(sanitizeDither({ shape: NaN }).shape).toBe(0);
     expect(sanitizeDither({ palette: 4, pattern: 1 }).palette).toBe('bw');
     expect(sanitizeDither({ palette: 4, pattern: 1 }).pattern).toBe('grid');
   });

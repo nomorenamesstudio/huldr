@@ -57,16 +57,18 @@ export const DIGITAL_EFFECTS: readonly (readonly [DigitalEffect, string])[] = [
 ];
 
 /** Dither sliders: one value per photo, 0..1 step 0.05. */
-export const DITHER_SLIDERS: { key: 'size' | 'overflow' | 'ragged'; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
+export const DITHER_SLIDERS: { key: 'size' | 'overflow' | 'shape' | 'ragged'; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
   { key: 'size', label: 'Size', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.size },
   { key: 'overflow', label: 'Overflow', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.overflow },
+  { key: 'shape', label: 'Shape', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.shape },
   { key: 'ragged', label: 'Ragged', min: 0, max: 1, step: 0.05, default: DITHER_DEFAULTS.ragged },
 ];
 
 /** ASCII sliders: one value per photo, 0..1 step 0.05. */
-export const ASCII_SLIDERS: { key: 'size' | 'overflow' | 'ragged'; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
+export const ASCII_SLIDERS: { key: 'size' | 'overflow' | 'shape' | 'ragged'; label: string; min: 0; max: 1; step: 0.05; default: number }[] = [
   { key: 'size', label: 'Size', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.size },
   { key: 'overflow', label: 'Overflow', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.overflow },
+  { key: 'shape', label: 'Shape', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.shape },
   { key: 'ragged', label: 'Ragged', min: 0, max: 1, step: 0.05, default: ASCII_DEFAULTS.ragged },
 ];
 
